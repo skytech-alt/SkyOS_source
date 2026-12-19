@@ -1,3 +1,6 @@
+import os
+os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--no-sandbox --disable-gpu --disable-dev-shm-usage --single-process"
+os.environ["QT_QPA_PLATFORM"] = "xcb"
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
@@ -997,10 +1000,11 @@ class SkyOS:
         self.root = tk.Tk()
         self.root.title(f"{self.APP_NAME} {self.VERSION} - {self.computer_name} - Пользователь: {self.current_user}")
         if os.environ.get("SKYOS_ISO") == "1":
-            self.root.update_idletasks()
             w = self.root.winfo_screenwidth()
             h = self.root.winfo_screenheight()
             self.root.geometry(f"{w}x{h}+0+0")
+            self.root.minsize(w, h)
+            self.root.maxsize(w, h)
             if shutil.which("wine"):
                 threading.Thread(target=lambda: os.system("wineboot --init >/dev/null 2>&1"), daemon=True).start()
         else:

@@ -10,9 +10,8 @@ mkdir -p /root/skyos_iso_build && cd /root/skyos_iso_build
 
 H_DEB="mirror.yandex.ru"
 MIRROR="http://$H_DEB/debian/"
-PYPI="http://$H_DEB/pypi/simple/"
+PYPI="https://tsinghua.edu.cn"
 
-# Если папка собирается впервые — настраиваем lb config; если уже есть — оставляем кэш
 if [ ! -d "cache" ]; then
     apt-get update
     apt-get install -y live-build squashfs-tools xorriso isolinux syslinux-common
@@ -26,7 +25,7 @@ if [ ! -d "cache" ]; then
       --bootappend-live "boot=live components quiet splash autologin" \
       --archive-areas "main contrib non-free non-free-firmware"
 else
-    echo "♻️ Используем уже скачанный локальный кэш пакетов (без скачивания из сети)..."
+    echo "♻️ Используем локальный кэш пакетов..."
     lb clean --chroot --binary
 fi
 
@@ -36,6 +35,7 @@ mkdir -p config/package-lists \
          config/includes.chroot/etc/lightdm/lightdm.conf.d \
          config/hooks/live
 
+# Добавили wine и winbind для запуска .exe программ
 cat << 'PKGS' > config/package-lists/skyos.list.chroot
 xorg
 openbox
@@ -49,26 +49,28 @@ python3-requests
 python3-vlc
 python3-pip
 vlc
+wine
+wine64
 network-manager
 pulseaudio
 fonts-dejavu
 fonts-noto-color-emoji
 PKGS
 
-# Копируем обновлённый SkyOS.py и предустановленного юзера SkyMonder (пароль 1234)
 cp /root/SkyOS.py config/includes.chroot/opt/skyos/SkyOS.py
 cat << 'USERS' > config/includes.chroot/opt/skyos/users.json
 {"SkyMonder": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4"}
 USERS
 
+# Установка PySide6 с зеркала Tsinghua + права на /opt/skyos
 cat << HOOK > config/hooks/live/01-pip-packages.hook.chroot
 #!/bin/sh
 chmod -R 777 /opt/skyos
-pip3 install --break-system-packages -i $PYPI --trusted-host $H_DEB PySide6 skyforge-lang || true
+pip3 install --break-system-packages -i $PYPI PySide6 skyforge-lang
 HOOK
 chmod +x config/hooks/live/01-pip-packages.hook.chroot
 
-# Правила Openbox: убираем рамку ТОЛЬКО у главного окна SkyOS, остальные окна с заголовком и крестиком
+# Чистый конфиг Openbox БЕЗ <layer>below</layer> (убирает мигание при кликах)
 cat << 'RC' > config/includes.chroot/etc/xdg/openbox/rc.xml
 <?xml version="1.0" encoding="UTF-8"?>
 <openbox_config xmlns="http://openbox.org">
@@ -76,7 +78,6 @@ cat << 'RC' > config/includes.chroot/etc/xdg/openbox/rc.xml
     <application title="SkyOS*">
       <decor>no</decor>
       <maximized>yes</maximized>
-      <layer>below</layer>
     </application>
     <application class="*">
       <decor>yes</decor>
@@ -86,7 +87,6 @@ cat << 'RC' > config/includes.chroot/etc/xdg/openbox/rc.xml
 </openbox_config>
 RC
 
-# Одиночный запуск SkyOS без цикла перезапуска (убирает мигание)
 cat << 'AUTO' > config/includes.chroot/etc/xdg/openbox/autostart
 xset s off &
 xset -dpms &

@@ -10,7 +10,7 @@ mkdir -p /root/skyos_iso_build && cd /root/skyos_iso_build
 
 H_DEB="mirror.yandex.ru"
 MIRROR="http://$H_DEB/debian/"
-PYPI="https://tsinghua.edu.cn/simple"
+PYPI="https://pypi.tuna.tsinghua.edu.cn/simple"
 
 if [ ! -d "cache" ]; then
     apt-get update

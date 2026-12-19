@@ -10,7 +10,6 @@ mkdir -p /root/skyos_iso_build && cd /root/skyos_iso_build
 
 H_DEB="mirror.yandex.ru"
 MIRROR="http://$H_DEB/debian/"
-PYPI="https://pypi.tuna.tsinghua.edu.cn/simple"
 
 if [ ! -d "cache" ]; then
     apt-get update
@@ -26,7 +25,8 @@ if [ ! -d "cache" ]; then
       --archive-areas "main contrib non-free non-free-firmware"
 else
     echo "♻️ Используем локальный кэш пакетов..."
-    lb clean --chroot --binary
+    rm -rf chroot binary .build
+    mkdir -p .build && touch .build/config
 fi
 
 mkdir -p config/package-lists \
@@ -35,7 +35,6 @@ mkdir -p config/package-lists \
          config/includes.chroot/etc/lightdm/lightdm.conf.d \
          config/hooks/live
 
-# Добавили wine и winbind для запуска .exe программ
 cat << 'PKGS' > config/package-lists/skyos.list.chroot
 xorg
 openbox
@@ -62,17 +61,14 @@ cat << 'USERS' > config/includes.chroot/opt/skyos/users.json
 {"SkyMonder": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4"}
 USERS
 
-# Установка PySide6 с зеркала Tsinghua + права на /opt/skyos
-U="pypi.tuna.tsinghua.edu.cn"
-cat << EOF > /root/skyos_iso_build/config/hooks/live/01-pip-packages.hook.chroot
+# Установка напрямую с официального PyPI без сторонних зеркал
+cat << 'HOOK' > config/hooks/live/01-pip-packages.hook.chroot
 #!/bin/sh
 chmod -R 777 /opt/skyos
-pip3 install --break-system-packages -i https://$U/simple PySide6 skyforge-lang
-EOF
-chmod +x /root/skyos_iso_build/config/hooks/live/01-pip-packages.hook.chroot
-cd /root/skyos_iso_build && lb build
+pip3 install --break-system-packages PySide6 skyforge-lang
+HOOK
+chmod +x config/hooks/live/01-pip-packages.hook.chroot
 
-# Чистый конфиг Openbox БЕЗ <layer>below</layer> (убирает мигание при кликах)
 cat << 'RC' > config/includes.chroot/etc/xdg/openbox/rc.xml
 <?xml version="1.0" encoding="UTF-8"?>
 <openbox_config xmlns="http://openbox.org">

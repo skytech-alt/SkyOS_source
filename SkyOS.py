@@ -2041,6 +2041,9 @@ class SkyOS:
                                   fg=self.COLORS["button_fg"], relief=tk.FLAT, width=3,
                                   command=self.toggle_keyboard_layout)
         self.lang_btn.pack(side=tk.RIGHT, padx=4, pady=5)
+        self.tray_btn = tk.Button(self.taskbar, text="🔌 100%", bg=self.COLORS["button_bg"], fg=self.COLORS["button_fg"], relief=tk.FLAT, command=self.toggle_qs)
+        self.tray_btn.pack(side=tk.RIGHT, padx=3, pady=5)
+        self.root.after(2000, self.upd_bat)
         if os.name != "nt":
             subprocess.Popen(["setxkbmap", "-layout", "us,ru", "-option", "grp:alt_shift_toggle,grp:ctrl_shift_toggle"])
         self.window_bar = tk.Frame(self.taskbar, bg=self.COLORS["taskbar_bg"])
@@ -2112,6 +2115,20 @@ class SkyOS:
             btn.pack(fill=tk.X, padx=5, pady=2)
         self.start_menu_visible = True
 
+    def upd_bat(self):
+        if psutil and hasattr(psutil, "sensors_battery") and psutil.sensors_battery():
+            b = psutil.sensors_battery()
+            self.tray_btn.config(text=f"{'⚡' if b.power_plugged else '🔋'} {int(b.percent)}%")
+        self.root.after(15000, self.upd_bat)
+    def toggle_qs(self):
+        qs = tk.Toplevel(self.root); qs.overrideredirect(True); qs.attributes("-topmost", True); qs.configure(bg=self.COLORS["bg"], bd=2, relief=tk.RAISED)
+        qs.geometry(f"230x130+{max(10, self.root.winfo_width()-240)}+{max(10, self.root.winfo_height()-175)}")
+        tk.Label(qs, text="☀️ Яркость / 🔊 Звук", bg=self.COLORS["bg"], fg=self.COLORS["fg"]).pack(pady=4)
+        s1 = ttk.Scale(qs, from_=20, to=100, command=lambda v: os.system(f"xrandr --listmonitors | awk '/^ / {{print $4}}' | xargs -I{{}} xrandr --output {{}} --brightness {float(v)/100:.2f} >/dev/null 2>&1 &") if os.name!="nt" else None)
+        s1.set(100); s1.pack(fill=tk.X, padx=12, pady=3)
+        s2 = ttk.Scale(qs, from_=0, to=100, command=lambda v: os.system(f"pactl set-sink-volume @DEFAULT_SINK@ {int(float(v))}% >/dev/null 2>&1 &") if os.name!="nt" else None)
+        s2.set(70); s2.pack(fill=tk.X, padx=12, pady=3)
+        qs.bind("<FocusOut>", lambda e: qs.destroy()); qs.focus_force()
     def toggle_keyboard_layout(self):
         self.current_lang = "RU" if self.current_lang == "EN" else "EN"
         self.lang_btn.config(text=self.current_lang)
@@ -4607,7 +4624,9 @@ class SystemMonitorApp(AppWindow):
         self.reserve_label = ttk.Label(mem_frame, text="512 МБ")
         self.reserve_label.pack()
 
-        ttk.Button(mem_frame, text="Применить", command=self.apply_memory_reserve).pack(pady=5)
+        f = ttk.Frame(mem_frame); f.pack(pady=5)
+        ttk.Button(f, text="Применить", command=self.apply_memory_reserve).pack(side=tk.LEFT, padx=4)
+        ttk.Button(f, text="🚀 Очистить ОЗУ", command=lambda: (__import__("gc").collect(), os.system("sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null 2>&1 &") if os.name!="nt" else None, self.status.config(text="✅ ОЗУ и кэш очищены!", foreground="green"))).pack(side=tk.LEFT, padx=4)
 
         # Статус
         self.status = ttk.Label(self.win, text="", anchor=tk.W)
@@ -5993,9 +6012,13 @@ class TaskManagerApp(AppWindow):
         self.update_list()
 
     def create_widgets(self):
-        self.tree = ttk.Treeview(self.win, columns=("type",), show="tree")
-        self.tree.heading("#0", text="Активные окна и процессы")
-        self.tree.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
+        self.nb = ttk.Notebook(self.win); self.nb.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
+        t1 = ttk.Frame(self.nb); self.nb.add(t1, text="Окна SkyOS")
+        self.tree = ttk.Treeview(t1, columns=("type",), show="tree"); self.tree.pack(fill=tk.BOTH, expand=True)
+        t2 = ttk.Frame(self.nb); self.nb.add(t2, text="Процессы ОС")
+        self.ptree = ttk.Treeview(t2, columns=("pid", "mem", "name"), show="headings")
+        for c, w in (("pid", 70), ("mem", 100), ("name", 350)): self.ptree.heading(c, text=c.upper()); self.ptree.column(c, width=w)
+        self.ptree.pack(fill=tk.BOTH, expand=True)
 
         btn_frame = ttk.Frame(self.win)
         btn_frame.pack(fill=tk.X)
@@ -6023,7 +6046,14 @@ class TaskManagerApp(AppWindow):
             elif isinstance(win, dict) and 'qt_window' in win:
                 self.tree.insert("", tk.END, text="Окно: Веб-браузер (Qt)", values=("window", win))
 
+        if hasattr(self, "ptree") and psutil:
+            self.ptree.delete(*self.ptree.get_children())
+            ps = sorted([(p.info["memory_info"].rss/1048576, p.info["pid"], p.info["name"]) for p in psutil.process_iter(["pid","name","memory_info"])], reverse=True)
+            for m, pid, nm in ps[:35]: self.ptree.insert("", tk.END, values=(pid, f"{m:.1f} МБ", nm))
     def kill_selected(self):
+        if hasattr(self, "nb") and self.nb.index("current") == 1 and self.ptree.selection() and psutil:
+            psutil.Process(int(self.ptree.item(self.ptree.selection()[0])["values"][0])).terminate()
+            self.win.after(300, self.update_list); return
         selected = self.tree.selection()
         if not selected:
             return
@@ -6895,6 +6925,7 @@ class SettingsApp(AppWindow):
 
         ttk.Label(self.system_frame, text="Производительность:").grid(row=3, column=0, sticky=tk.W, pady=5)
         ttk.Combobox(self.system_frame, values=["Максимальная", "Сбалансированная", "Экономия энергии"]).grid(row=3, column=1)
+        ttk.Button(self.system_frame, text="💾 Сохранять файлы на диск/флешку...", command=self.setup_persist).grid(row=4, column=0, columnspan=2, sticky=tk.W, pady=8)
 
         # ---- Устройства ----
         self.devices_frame = ttk.Frame(self.notebook)
@@ -7200,6 +7231,14 @@ class SettingsApp(AppWindow):
         ttk.Button(self.access_frame, text="Калибровка цветов", command=self.color_calibration).pack(pady=5)
 
     # Методы-заглушки (можно реализовать реальную логику)
+    def setup_persist(self):
+        t = filedialog.askdirectory(title="Выберите диск или флешку (/media/... или /mnt/...)")
+        if t:
+            p = os.path.join(t, "SkyOS_Persistent_Data"); os.makedirs(p, exist_ok=True)
+            if os.name != "nt" and not os.path.islink(self.parent.SKYOS_ROOT):
+                shutil.copytree(self.parent.SKYOS_ROOT, p, dirs_exist_ok=True)
+                shutil.rmtree(self.parent.SKYOS_ROOT); os.symlink(p, self.parent.SKYOS_ROOT)
+            messagebox.showinfo("Готово", f"Хранилище привязано:\n{p}")
     def save_comp(self):
         n = self.comp_var.get().strip()
         if n:
@@ -7391,6 +7430,10 @@ class SettingsApp(AppWindow):
         
         def scan():
             try:
+                if os.name != "nt":
+                    out = subprocess.check_output(["nmcli", "-t", "-f", "SSID,SIGNAL", "dev", "wifi", "list"], text=True)
+                    nets = list(dict.fromkeys(f"{l.split(':')[0]} ({l.split(':')[1]}%)" for l in out.splitlines() if l.split(':')[0]))
+                    self.win.after(0, lambda: self._update_wifi_list(nets)); return
                 # Пытаемся получить список через netsh
                 result = subprocess.run(['netsh', 'wlan', 'show', 'networks'], 
                                     capture_output=True, text=True, encoding='cp866')
@@ -7439,6 +7482,9 @@ class SettingsApp(AppWindow):
         
         def connect():
             try:
+                if os.name != "nt":
+                    r = subprocess.run(["nmcli", "dev", "wifi", "connect", ssid, "password", password], capture_output=True, text=True)
+                    self.win.after(0, lambda: messagebox.showinfo("Wi-Fi", r.stdout or r.stderr)); return
                 # Создаем профиль временно
                 profile = f"""<?xml version="1.0"?>
     <WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1">

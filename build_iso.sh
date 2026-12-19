@@ -40,6 +40,8 @@ network-manager
 pulseaudio
 fonts-dejavu
 fonts-noto-color-emoji
+libxcb-cursor0
+wmctrl
 PKGS
 
 cp /root/SkyOS.py config/includes.chroot/opt/skyos/SkyOS.py

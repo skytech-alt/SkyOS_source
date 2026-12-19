@@ -2014,7 +2014,7 @@ class SkyOS:
 
     def toggle_start_menu(self):
         if hasattr(self, 'start_menu') and self.start_menu_visible:
-            self.root.unbind_all("<MouseWheel>")
+            self.root.unbind_all("<MouseWheel>"); self.root.unbind_all("<Button-4>"); self.root.unbind_all("<Button-5>")
             self.start_menu.destroy()
             self.start_menu_visible = False
         else:
@@ -2035,9 +2035,14 @@ class SkyOS:
         canvas.configure(yscrollincrement=20)
         def _on_wheel(e):
             if self.start_menu_visible and canvas.winfo_exists():
-                delta = -1 if e.delta > 0 else 1
+                if getattr(e, "num", None) == 4 or getattr(e, "delta", 0) > 0:
+                    delta = -1
+                else:
+                    delta = 1
                 canvas.yview_scroll(delta * 3, "units")
         self.root.bind_all("<MouseWheel>", _on_wheel)
+        self.root.bind_all("<Button-4>", _on_wheel)
+        self.root.bind_all("<Button-5>", _on_wheel)
         apps = [
             ("📁 Файловый менеджер", self.open_file_manager),
             ("🖥️ Терминал", self.open_terminal),
@@ -3405,8 +3410,13 @@ class WindowManager:
     def toggle_window(self, win):
         """Разворачивает/сворачивает окно при клике на панели задач."""
         if isinstance(win, dict) and 'browser_app' in win:
-            # Внешний браузер
-            win['browser_app'].toggle_window()
+            if os.name != "nt":
+                subprocess.Popen(["wmctrl", "-a", "SkyOS Browser"])
+            else:
+                win['browser_app'].toggle_window()
+        elif isinstance(win, dict) and 'weather_app' in win:
+            if os.name != "nt":
+                subprocess.Popen(["wmctrl", "-a", "SkyWeather"])
         elif isinstance(win, dict) and 'qt_window' in win:
             # Старая версия (на всякий случай)
             qt_win = win['qt_window']

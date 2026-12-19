@@ -1,5 +1,5 @@
 import os
-os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--no-sandbox --disable-gpu --disable-dev-shm-usage"
+os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--no-sandbox --disable-gpu --disable-gpu-compositing --disable-dev-shm-usage --ignore-certificate-errors"
 os.environ["QT_QPA_PLATFORM"] = "xcb"
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
@@ -4518,7 +4518,7 @@ class WeatherApp:
         from PySide6.QtWidgets import QApplication, QMainWindow
         from PySide6.QtWebEngineWidgets import QWebEngineView
         from PySide6.QtCore import QUrl
-        os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--no-sandbox --disable-gpu --disable-dev-shm-usage")
+        os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--no-sandbox --disable-gpu --disable-gpu-compositing --disable-dev-shm-usage --ignore-certificate-errors"
         app = QApplication(sys.argv)
         win = QMainWindow()
         win.setWindowTitle("SkyWeather")
@@ -5501,7 +5501,7 @@ class BrowserApp:
         import sys
         import os
 
-        os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--no-sandbox --disable-gpu --disable-dev-shm-usage")
+        os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--no-sandbox --disable-gpu --disable-gpu-compositing --disable-dev-shm-usage --ignore-certificate-errors"
         app = QApplication(sys.argv)
 
         from PySide6.QtWebEngineCore import QWebEngineSettings

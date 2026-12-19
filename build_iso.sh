@@ -54,6 +54,13 @@ network-manager
 pulseaudio
 fonts-dejavu
 fonts-noto-color-emoji
+libnss3
+libasound2
+libxcomposite1
+libxdamage1
+libxrandr
+libgbm1
+libxkbcommon-x11-0
 PKGS
 
 cp /root/SkyOS.py config/includes.chroot/opt/skyos/SkyOS.py
@@ -75,7 +82,11 @@ cat << 'RC' > config/includes.chroot/etc/xdg/openbox/rc.xml
   <applications>
     <application title="SkyOS*">
       <decor>no</decor>
-      <maximized>yes</maximized>
+      <maximized>no</maximized>
+      <position>
+        <x>0</x>
+        <y>0</y>
+      </position>
     </application>
     <application class="*">
       <decor>yes</decor>

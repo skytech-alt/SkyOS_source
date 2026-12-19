@@ -1,5 +1,5 @@
 import os
-os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--no-sandbox --disable-gpu --disable-gpu-compositing --disable-dev-shm-usage --ignore-certificate-errors"
+os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--no-sandbox --disable-gpu --disable-gpu-compositing --disable-dev-shm-usage --ignore-certificate-errors --autoplay-policy=no-user-gesture-required"
 os.environ["QT_QPA_PLATFORM"] = "xcb"
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
@@ -4518,7 +4518,7 @@ class WeatherApp:
         from PySide6.QtWidgets import QApplication, QMainWindow
         from PySide6.QtWebEngineWidgets import QWebEngineView
         from PySide6.QtCore import QUrl
-        os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--no-sandbox --disable-gpu --disable-gpu-compositing --disable-dev-shm-usage --ignore-certificate-errors"
+        os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--no-sandbox --disable-gpu --disable-gpu-compositing --disable-dev-shm-usage --ignore-certificate-errors --autoplay-policy=no-user-gesture-required"
         app = QApplication(sys.argv)
         win = QMainWindow()
         win.setWindowTitle("SkyWeather")
@@ -5501,12 +5501,18 @@ class BrowserApp:
         import sys
         import os
 
-        os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--no-sandbox --disable-gpu --disable-gpu-compositing --disable-dev-shm-usage --ignore-certificate-errors"
+        os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--no-sandbox --disable-gpu --disable-gpu-compositing --disable-dev-shm-usage --ignore-certificate-errors --autoplay-policy=no-user-gesture-required"
         app = QApplication(sys.argv)
 
         from PySide6.QtWebEngineCore import QWebEngineSettings
+        from PySide6.QtWebEngineCore import QWebEngineSettings
         profile = QWebEngineProfile.defaultProfile()
         profile.setDownloadPath(downloads_dir)
+        profile.setHttpUserAgent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+        s = profile.settings()
+        for attr in ("JavascriptEnabled", "LocalStorageEnabled", "JavascriptCanOpenWindows", "AllowRunningInsecureContent", "AutoLoadImages"):
+            if hasattr(QWebEngineSettings.WebAttribute, attr):
+                s.setAttribute(getattr(QWebEngineSettings.WebAttribute, attr), True)
         s = profile.settings()
         s.setAttribute(QWebEngineSettings.WebAttribute.JavascriptEnabled, True)
         s.setAttribute(QWebEngineSettings.WebAttribute.LocalStorageEnabled, True)
@@ -5590,8 +5596,12 @@ class BrowserApp:
         downloads_btn.clicked.connect(open_download_manager)
 
         # Работа с вкладками
+        class LiteWebView(QWebEngineView):
+            def createWindow(self, _type):
+                return create_tab()
+
         def create_tab(url=None):
-            browser = QWebEngineView()
+            browser = LiteWebView()
             if url is None:
                 url = QUrl("https://sky-search-lac.vercel.app/")
             elif isinstance(url, str):

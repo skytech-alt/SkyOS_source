@@ -1001,6 +1001,7 @@ class SkyOS:
             w = self.root.winfo_screenwidth()
             h = self.root.winfo_screenheight()
             self.root.geometry(f"{w}x{h}+0+0")
+            self.root.resizable(False, False)
         else:
             self.root.geometry("1024x768")
         self.root.configure(bg=self.COLORS["desktop_bg"])
@@ -7706,5 +7707,12 @@ class AboutApp(AppWindow):
 
 # ==================== Запуск ====================
 if __name__ == "__main__":
+    if os.name != "nt":
+        import fcntl
+        _lock_fp = open("/tmp/skyos.lock", "w")
+        try:
+            fcntl.flock(_lock_fp, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except IOError:
+            sys.exit(0)
     multiprocessing.freeze_support()  # обязательно для PyInstaller
     SkyOS()

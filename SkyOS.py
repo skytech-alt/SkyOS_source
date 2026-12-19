@@ -1000,13 +1000,8 @@ class SkyOS:
         self.root = tk.Tk()
         self.root.title(f"{self.APP_NAME} {self.VERSION} - {self.computer_name} - Пользователь: {self.current_user}")
         if os.environ.get("SKYOS_ISO") == "1":
-            w = self.root.winfo_screenwidth()
-            h = self.root.winfo_screenheight()
-            self.root.geometry(f"{w}x{h}+0+0")
-            self.root.minsize(w, h)
-            self.root.maxsize(w, h)
-            if shutil.which("wine"):
-                threading.Thread(target=lambda: os.system("wineboot --init >/dev/null 2>&1"), daemon=True).start()
+            self.root.update_idletasks()
+            self.root.attributes("-zoomed", True)
         else:
             self.root.geometry("1024x768")
         self.root.configure(bg=self.COLORS["desktop_bg"])
@@ -7712,7 +7707,7 @@ class AboutApp(AppWindow):
 
 # ==================== Запуск ====================
 if __name__ == "__main__":
-    if os.name != "nt":
+    if os.name != "nt" and len(sys.argv) == 1:
         import fcntl
         _lock_fp = open("/tmp/skyos.lock", "w")
         try:

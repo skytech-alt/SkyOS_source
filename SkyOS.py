@@ -1659,6 +1659,7 @@ class SkyOS:
         self.desktop_canvas = tk.Canvas(self.root, highlightthickness=0, bg=self.COLORS["desktop_bg"])
         self.desktop_canvas.pack(fill=tk.BOTH, expand=True)
         self.desktop_canvas.bind("<Button-3>", self.show_desktop_context_menu)
+        self.desktop_canvas.bind("<Button-1>", lambda e: self.root.lower() if os.name != "nt" else None)
         # Если используете лейбл с обоями, добавьте и ему:
         if self.wallpaper_label:
             self.wallpaper_label.bind("<Button-3>", self.show_desktop_context_menu)
@@ -2041,6 +2042,13 @@ class SkyOS:
                                   fg=self.COLORS["button_fg"], relief=tk.FLAT, width=3,
                                   command=self.toggle_keyboard_layout)
         self.lang_btn.pack(side=tk.RIGHT, padx=4, pady=5)
+        self.notifications = []
+        self.notif_file = os.path.join(self.SKYOS_ROOT, ".web_notifications.json")
+        self.shot_btn = tk.Button(self.taskbar, text="📸", bg=self.COLORS["button_bg"], fg=self.COLORS["button_fg"], relief=tk.FLAT, command=self.take_quick_shot)
+        self.shot_btn.pack(side=tk.RIGHT, padx=2, pady=5)
+        self.notif_btn = tk.Button(self.taskbar, text="🔔", bg=self.COLORS["button_bg"], fg=self.COLORS["button_fg"], relief=tk.FLAT, command=self.show_notif_center)
+        self.notif_btn.pack(side=tk.RIGHT, padx=2, pady=5)
+        self.root.after(1500, self._poll_web_notifications)
         self.tray_btn = tk.Button(self.taskbar, text="🔌 100%", bg=self.COLORS["button_bg"], fg=self.COLORS["button_fg"], relief=tk.FLAT, command=self.toggle_qs)
         self.tray_btn.pack(side=tk.RIGHT, padx=3, pady=5)
         self.root.after(2000, self.upd_bat)
@@ -2115,6 +2123,36 @@ class SkyOS:
             btn.pack(fill=tk.X, padx=5, pady=2)
         self.start_menu_visible = True
 
+    def take_quick_shot(self):
+        fn = os.path.join(self.DESKTOP_DIR, f"shot_{datetime.now().strftime('%H%M%S')}.png")
+        if os.name != "nt":
+            os.system(f"scrot '{fn}' >/dev/null 2>&1 || import -window root '{fn}' >/dev/null 2>&1")
+        elif self.PIL_AVAILABLE:
+            ImageGrab.grab().save(fn)
+        if os.path.exists(fn):
+            self.refresh_desktop_icons(); self.notify("Скриншот сохранён", os.path.basename(fn), "Экран")
+    def notify(self, title, text, source="SkyOS"):
+        ts = datetime.now().strftime("%H:%M")
+        self.notifications.insert(0, (ts, source, title, text))
+        self.notif_btn.config(text=f"🔔{len(self.notifications)}")
+        t = tk.Toplevel(self.root); t.overrideredirect(True); t.attributes("-topmost", True); t.configure(bg=self.COLORS["bg"], bd=2, relief=tk.RAISED)
+        t.geometry(f"290x85+{max(10, self.root.winfo_width()-305)}+{max(10, self.root.winfo_height()-135)}")
+        tk.Label(t, text=f"🔔 {source}: {title}", font=("Arial", 9, "bold"), bg=self.COLORS["bg"], fg="#4fc3f7", anchor="w").pack(fill=tk.X, padx=8, pady=(6, 2))
+        tk.Label(t, text=text[:90], font=("Arial", 9), bg=self.COLORS["bg"], fg=self.COLORS["fg"], anchor="w", wraplength=270, justify=tk.LEFT).pack(fill=tk.X, padx=8)
+        t.bind("<Button-1>", lambda e: t.destroy()); t.after(5000, lambda: t.destroy() if t.winfo_exists() else None)
+    def _poll_web_notifications(self):
+        if os.path.exists(self.notif_file):
+            try:
+                data = json.load(open(self.notif_file, encoding="utf-8"))
+                os.remove(self.notif_file)
+                self.notify(data.get("title", "Уведомление"), data.get("body", ""), data.get("origin", "Браузер"))
+            except Exception: pass
+        self.root.after(1500, self._poll_web_notifications)
+    def show_notif_center(self):
+        w = tk.Toplevel(self.root); w.title("Центр уведомлений"); w.geometry("340x400"); w.configure(bg=self.COLORS["bg"]); w.attributes("-topmost", True)
+        tk.Button(w, text="Очистить все", command=lambda: (self.notifications.clear(), self.notif_btn.config(text="🔔"), w.destroy()), bg=self.COLORS["button_bg"], fg=self.COLORS["button_fg"]).pack(fill=tk.X, padx=8, pady=5)
+        lb = tk.Listbox(w, bg=self.COLORS["entry_bg"], fg=self.COLORS["fg"]); lb.pack(fill=tk.BOTH, expand=True, padx=8, pady=5)
+        for ts, src, ttl, txt in self.notifications: lb.insert(tk.END, f"[{ts}] {src} — {ttl}: {txt}")
     def upd_bat(self):
         if psutil and hasattr(psutil, "sensors_battery") and psutil.sensors_battery():
             b = psutil.sensors_battery()
@@ -2370,7 +2408,7 @@ class AppWindow:
 class FileManagerApp(AppWindow):
     def __init__(self, parent, path=None):
         super().__init__(parent, "Файловый менеджер", 900, 600)
-        self.current_dir = path if path and path.startswith(parent.SKYOS_ROOT) else parent.SKYOS_ROOT
+        self.current_dir = path if (path and os.path.isdir(path)) else parent.SKYOS_ROOT
         self.history = [self.current_dir]
         self.history_index = 0
         self.clipboard = parent.clipboard
@@ -2398,6 +2436,7 @@ class FileManagerApp(AppWindow):
         self.address_entry.bind("<Return>", self.navigate_to_address)
         self.btn_go = ttk.Button(toolbar, text="Перейти", command=self.navigate_to_address)
         self.btn_go.pack(side=tk.LEFT, padx=2)
+        ttk.Button(toolbar, text="💾 Диски/USB", command=self.open_drives_menu).pack(side=tk.LEFT, padx=2)
         ops = ttk.Frame(self.win)
         ops.pack(fill=tk.X, pady=2)
         for txt, cmd in [("Копировать", self.copy_files), ("Вырезать", self.cut_files), ("Вставить", self.paste_files),
@@ -2427,6 +2466,18 @@ class FileManagerApp(AppWindow):
         self.status_bar = ttk.Label(self.win, text="", anchor=tk.W)
         self.status_bar.pack(side=tk.BOTTOM, fill=tk.X)
 
+    def open_drives_menu(self):
+        m = tk.Menu(self.win, tearoff=0, bg=self.bg, fg=self.fg)
+        m.add_command(label="🏠 Папка SkyOS", command=lambda: self.jump_to(self.parent.SKYOS_ROOT))
+        for base in ("/media", "/mnt", "/run/media"):
+            if os.path.isdir(base):
+                for root, dirs, _ in os.walk(base):
+                    for d in dirs:
+                        full = os.path.join(root, d)
+                        m.add_command(label=f"💾 {d} ({full})", command=lambda p=full: self.jump_to(p))
+        m.post(self.win.winfo_pointerx(), self.win.winfo_pointery())
+    def jump_to(self, p):
+        self.current_dir = p; self.add_to_history(p); self.refresh_list()
     def new_text_file(self):
         name = simpledialog.askstring("Новый текст", "Имя файла (без расширения):")
         if name:
@@ -2564,7 +2615,7 @@ class FileManagerApp(AppWindow):
         path = self.address_var.get().strip()
         if (path.startswith('"') and path.endswith('"')) or (path.startswith("'") and path.endswith("'")):
             path = path[1:-1]
-        if os.path.isdir(path) and path.startswith(self.parent.SKYOS_ROOT):
+        if os.path.isdir(path):
             self.current_dir = path
             self.add_to_history(path)
             self.refresh_list()
@@ -2594,7 +2645,7 @@ class FileManagerApp(AppWindow):
 
     def go_up(self):
         p = os.path.dirname(self.current_dir)
-        if p and p.startswith(self.parent.SKYOS_ROOT):
+        if p and os.path.isdir(p):
             self.current_dir = p
             self.add_to_history(p)
             self.refresh_list()
@@ -2630,11 +2681,20 @@ class FileManagerApp(AppWindow):
         m.add_command(label="Вырезать", command=self.cut_files)
         m.add_command(label="Удалить (в корзину)", command=self.delete_files)
         m.add_command(label="Переименовать", command=self.rename_file)
+        if any(p.lower().endswith(".zip") for p in self.get_selected_paths()):
+            m.add_command(label="📦 Извлечь сюда", command=self.extract_selected_zip)
         m.add_separator()
         m.add_command(label="Свойства", command=self.show_properties)
         m.post(e.x_root, e.y_root)
         return "break"
 
+    def extract_selected_zip(self):
+        for p in self.get_selected_paths():
+            if p.lower().endswith(".zip"):
+                out = os.path.join(self.current_dir, os.path.splitext(os.path.basename(p))[0])
+                os.makedirs(out, exist_ok=True)
+                with zipfile.ZipFile(p, "r") as z: z.extractall(out)
+        self.refresh_list(); play_sound("success")
     def copy_files(self):
         p = self.get_selected_paths()
         if p:
@@ -5537,7 +5597,14 @@ class BrowserApp:
         app = QApplication(sys.argv)
 
         from PySide6.QtWebEngineCore import QWebEngineSettings
+        from PySide6.QtWebEngineCore import QWebEnginePage
         profile = QWebEngineProfile.defaultProfile()
+        def _on_web_notif(notif):
+            try:
+                with open(os.path.join(skyos_root, ".web_notifications.json"), "w", encoding="utf-8") as nf:
+                    json.dump({"title": notif.title(), "body": notif.message(), "origin": notif.origin().host()}, nf)
+            except Exception: pass
+        profile.setNotificationPresenter(_on_web_notif)
         profile.setDownloadPath(downloads_dir)
         profile.setHttpUserAgent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
         s = profile.settings()
@@ -5632,7 +5699,14 @@ class BrowserApp:
         downloads_btn.clicked.connect(open_download_manager)
 
         # Работа с вкладками
+        class LiteWebPage(QWebEnginePage):
+            def __init__(self, prof, v):
+                super().__init__(prof, v)
+                self.featurePermissionRequested.connect(lambda o, f: self.setFeaturePermission(o, f, QWebEnginePage.PermissionPolicy.PermissionGrantedByUser))
         class LiteWebView(QWebEngineView):
+            def __init__(self):
+                super().__init__()
+                self.setPage(LiteWebPage(profile, self))
             def createWindow(self, _type):
                 return create_tab()
 
@@ -7748,6 +7822,14 @@ class SettingsApp(AppWindow):
         return 0
 
     def download_update(self):
+        if os.name != "nt":
+            try:
+                urllib.request.urlretrieve("https://githubusercontent.com", "/opt/skyos/SkyOS.py")
+                messagebox.showinfo("Обновление", "SkyOS обновлена с GitHub! Перезапускаю...")
+                self.parent.restart()
+            except Exception as e:
+                messagebox.showerror("Ошибка", str(e))
+            return
         """Скачивает обновление с Google Drive."""
         if not hasattr(self, 'download_url') or not self.download_url:
             messagebox.showerror("Ошибка", "Ссылка для скачивания не найдена")

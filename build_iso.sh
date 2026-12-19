@@ -58,7 +58,7 @@ libnss3
 libasound2
 libxcomposite1
 libxdamage1
-libxrandr
+libxrandr2
 libgbm1
 libxkbcommon-x11-0
 PKGS

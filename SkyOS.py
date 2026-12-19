@@ -1000,7 +1000,6 @@ class SkyOS:
             self.root.update_idletasks()
             w = self.root.winfo_screenwidth()
             h = self.root.winfo_screenheight()
-            self.root.overrideredirect(True)
             self.root.geometry(f"{w}x{h}+0+0")
         else:
             self.root.geometry("1024x768")

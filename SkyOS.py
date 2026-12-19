@@ -901,6 +901,8 @@ class SkyOS:
         dialog.geometry("300x220")
         dialog.resizable(False, False)
         dialog.configure(bg=self.COLORS["bg"])
+        dialog.lift()
+        dialog.attributes("-topmost", True)
 
         tk.Label(dialog, text="Создание первого пользователя", bg=self.COLORS["bg"], fg=self.COLORS["fg"]).pack(pady=10)
         tk.Label(dialog, text="Имя пользователя:", bg=self.COLORS["bg"], fg=self.COLORS["fg"]).pack()
@@ -939,6 +941,8 @@ class SkyOS:
         self.root.title(f"{self.APP_NAME} {self.VERSION} - Вход")
         self.root.geometry("400x300")
         self.root.configure(bg=self.COLORS["bg"])
+        self.root.lift()
+        self.root.attributes("-topmost", True)
         self.root.protocol("WM_DELETE_WINDOW", sys.exit)
         tk.Label(self.root, text=f"{self.APP_NAME} {self.VERSION}", font=("Arial", 16), bg=self.COLORS["bg"], fg=self.COLORS["fg"]).pack(pady=20)
         tk.Label(self.root, text="Имя пользователя:", bg=self.COLORS["bg"], fg=self.COLORS["fg"]).pack()
@@ -981,6 +985,8 @@ class SkyOS:
         dialog.geometry("300x220")
         dialog.resizable(False, False)
         dialog.configure(bg=self.COLORS["bg"])
+        dialog.lift()
+        dialog.attributes("-topmost", True)
 
         tk.Label(dialog, text="Имя пользователя:", bg=self.COLORS["bg"], fg=self.COLORS["fg"]).pack(pady=5)
         entry_username = tk.Entry(dialog, bg=self.COLORS["entry_bg"], fg=self.COLORS["fg"])
@@ -1782,6 +1788,8 @@ class SkyOS:
         dialog.title("Создание ярлыка")
         dialog.geometry("500x300")
         dialog.configure(bg=self.COLORS["bg"])
+        dialog.lift()
+        dialog.attributes("-topmost", True)
         dialog.transient(self.root)
         dialog.grab_set()
         
@@ -2028,6 +2036,13 @@ class SkyOS:
         self.clock_label = tk.Label(self.taskbar, bg=self.COLORS["taskbar_bg"], 
                                      fg=self.COLORS["taskbar_fg"], font=("Arial", 12))
         self.clock_label.pack(side=tk.RIGHT, padx=10)
+        self.current_lang = "EN"
+        self.lang_btn = tk.Button(self.taskbar, text="EN", bg=self.COLORS["button_bg"],
+                                  fg=self.COLORS["button_fg"], relief=tk.FLAT, width=3,
+                                  command=self.toggle_keyboard_layout)
+        self.lang_btn.pack(side=tk.RIGHT, padx=4, pady=5)
+        if os.name != "nt":
+            subprocess.Popen(["setxkbmap", "-layout", "us,ru", "-option", "grp:alt_shift_toggle,grp:ctrl_shift_toggle"])
         self.window_bar = tk.Frame(self.taskbar, bg=self.COLORS["taskbar_bg"])
         self.window_bar.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
@@ -2097,6 +2112,13 @@ class SkyOS:
             btn.pack(fill=tk.X, padx=5, pady=2)
         self.start_menu_visible = True
 
+    def toggle_keyboard_layout(self):
+        self.current_lang = "RU" if self.current_lang == "EN" else "EN"
+        self.lang_btn.config(text=self.current_lang)
+        if os.name != "nt":
+            layout = "ru,us" if self.current_lang == "RU" else "us,ru"
+            subprocess.Popen(["setxkbmap", "-layout", layout, "-option", "grp:alt_shift_toggle,grp:ctrl_shift_toggle"])
+
     def update_clock(self):
         now = datetime.now().strftime("%H:%M:%S")
         self.clock_label.config(text=now)
@@ -2135,13 +2157,6 @@ class SkyOS:
                 win.focus_force()
             except:
                 pass
-
-    def remove_window_from_taskbar(self, win):
-        for w, b in self.open_windows:
-            if w == win:
-                b.destroy()
-                self.open_windows.remove((w, b))
-                break
 
     def restart(self):
         if messagebox.askokcancel('Перезагрузка', 'Перезагрузить SkyOS?'):
@@ -4205,13 +4220,11 @@ class TerminalApp(AppWindow):
 
     # ---------- Программирование ----------
     def get_python_cmd(self):
-        python_path = shutil.which('python')
-        if python_path:
-            return [python_path]
-        py_path = shutil.which('py')
-        if py_path:
-            return [py_path]
-        return None
+        for cmd_name in ('python3', 'python', 'py'):
+            p = shutil.which(cmd_name)
+            if p:
+                return [p]
+        return [sys.executable] if sys.executable else None
 
     def run_python(self, args):
         python_cmd = self.get_python_cmd()
@@ -5505,19 +5518,13 @@ class BrowserApp:
         app = QApplication(sys.argv)
 
         from PySide6.QtWebEngineCore import QWebEngineSettings
-        from PySide6.QtWebEngineCore import QWebEngineSettings
         profile = QWebEngineProfile.defaultProfile()
         profile.setDownloadPath(downloads_dir)
         profile.setHttpUserAgent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
         s = profile.settings()
-        for attr in ("JavascriptEnabled", "LocalStorageEnabled", "JavascriptCanOpenWindows", "AllowRunningInsecureContent", "AutoLoadImages"):
+        for attr in ("JavascriptEnabled", "LocalStorageEnabled", "JavascriptCanOpenWindows", "JavascriptCanAccessClipboard", "AllowRunningInsecureContent", "AutoLoadImages", "PluginsEnabled"):
             if hasattr(QWebEngineSettings.WebAttribute, attr):
                 s.setAttribute(getattr(QWebEngineSettings.WebAttribute, attr), True)
-        s = profile.settings()
-        s.setAttribute(QWebEngineSettings.WebAttribute.JavascriptEnabled, True)
-        s.setAttribute(QWebEngineSettings.WebAttribute.LocalStorageEnabled, True)
-        s.setAttribute(QWebEngineSettings.WebAttribute.JavascriptCanOpenWindows, True)
-        s.setAttribute(QWebEngineSettings.WebAttribute.AllowRunningInsecureContent, True)
 
         window = QMainWindow()
         window.setWindowTitle("SkyOS Browser")
@@ -5560,26 +5567,36 @@ class BrowserApp:
         status_label = QLabel("Готов")
         status_bar.addWidget(status_label)
 
-        # Обработка загрузок
+        # Обработка загрузок (совместимо с PySide6 6.5+)
         def handle_download_requested(download):
-            status_label.setText(f"Загрузка: {download.downloadedFileName()}")
+            fname = download.downloadFileName() or "download.bin"
+            download.setDownloadDirectory(downloads_dir)
+            download.setDownloadFileName(fname)
+            status_label.setText(f"⬇️ Скачивание: {fname}")
             download_progress.setVisible(True)
             download_progress.setValue(0)
-            download.downloadProgress.connect(
-                lambda received, total: update_download_progress(download, received, total)
-            )
-            download.finished.connect(lambda: download_finished(download))
+
+            def on_progress():
+                received = download.receivedBytes()
+                total = download.totalBytes()
+                if total > 0:
+                    percent = int(received * 100 / total)
+                    download_progress.setValue(percent)
+                    status_label.setText(f"⬇️ {fname}: {percent}%")
+                else:
+                    status_label.setText(f"⬇️ {fname}: {received // 1024} КБ")
+
+            def on_state(state):
+                if state == download.DownloadState.DownloadCompleted:
+                    download_progress.setVisible(False)
+                    status_label.setText(f"✅ Загружено: {fname}")
+                elif state in (download.DownloadState.DownloadCancelled, download.DownloadState.DownloadInterrupted):
+                    download_progress.setVisible(False)
+                    status_label.setText(f"❌ Ошибка загрузки: {fname}")
+
+            download.receivedBytesChanged.connect(on_progress)
+            download.stateChanged.connect(on_state)
             download.accept()
-
-        def update_download_progress(download, received, total):
-            if total > 0:
-                percent = int(received * 100 / total)
-                download_progress.setValue(percent)
-                status_label.setText(f"Загрузка {download.downloadedFileName()}: {percent}%")
-
-        def download_finished(download):
-            download_progress.setVisible(False)
-            status_label.setText(f"Загружено: {download.downloadedFileName()}")
 
         profile.downloadRequested.connect(handle_download_requested)
 
@@ -6757,8 +6774,9 @@ class FileAssociationManager:
             '.webm': ('Медиаплеер', self.open_in_mediaplayer),
             '.flv': ('Медиаплеер', self.open_in_mediaplayer),
             
-            # Исполняемые файлы SkyOS
+            # Исполняемые файлы SkyOS и SkyForge
             '.sop': ('Менеджер приложений', self.open_sop_app),
+            '.skf': ('SkyForge', self.open_skf_script),
 
             '.exe': ('Запуск .exe', self.open_in_launcher),
             
@@ -6834,6 +6852,14 @@ class FileAssociationManager:
     def open_sop_app(self, filepath):
         """Запускает .sop приложение."""
         self.skyos.run_sop_app(filepath)
+
+    def open_skf_script(self, filepath):
+        """Запускает .skf скрипт через SkyForge в терминале."""
+        term = TerminalApp(self.skyos)
+        term.current_dir = os.path.dirname(filepath)
+        term.prompt_label.config(text=f"SkyOS:{term.current_dir}$ ")
+        term.input_entry.insert(0, f'python -m skyforge "{os.path.basename(filepath)}"')
+        term.execute_command()
     
     def open_in_video(self, filepath):
         """Открывает видео в видеоплеере (заглушка)."""

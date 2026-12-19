@@ -1099,6 +1099,13 @@ class SkyOS:
     # ==================== Горячие клавиши ====================
 
     def hotkey_copy(self, event=None):
+        if os.name != "nt":
+            try:
+                w = self.root.focus_get()
+                txt = w.selection_get() if w else ""
+                if txt:
+                    subprocess.Popen(["xclip", "-selection", "clipboard"], stdin=subprocess.PIPE).communicate(txt.encode())
+            except Exception: pass
         """Копирует выделенный элемент в буфер обмена (Ctrl+C)."""
         focused = self.root.focus_get()
         if isinstance(focused, (tk.Entry, tk.Text, scrolledtext.ScrolledText)):
@@ -2036,7 +2043,8 @@ class SkyOS:
         self.start_button.pack(side=tk.LEFT, padx=5, pady=5)
         self.clock_label = tk.Label(self.taskbar, bg=self.COLORS["taskbar_bg"], 
                                      fg=self.COLORS["taskbar_fg"], font=("Arial", 12))
-        self.clock_label.pack(side=tk.RIGHT, padx=10)
+        tk.Button(self.taskbar, text=" ", width=1, bg=self.COLORS["button_bg"], relief=tk.RAISED, command=self.toggle_show_desktop).pack(side=tk.RIGHT, fill=tk.Y)
+        self.clock_label.pack(side=tk.RIGHT, padx=8)
         self.current_lang = "EN"
         self.lang_btn = tk.Button(self.taskbar, text="EN", bg=self.COLORS["button_bg"],
                                   fg=self.COLORS["button_fg"], relief=tk.FLAT, width=3,
@@ -2112,6 +2120,7 @@ class SkyOS:
             ("🗑️ Корзина", self.open_trash_manager),
             ("📅 Календарь", self.open_calendar),
             ("🎨 Простой Paint", self.open_paint),
+            ("💿 Установить SkyOS на диск", self.open_installer),
             ("⚙️ Настройки", self.open_settings),
             ("ℹ️ О программе", self.open_about),
             ("⏻ Завершение работы", self.shutdown)
@@ -2153,6 +2162,13 @@ class SkyOS:
         tk.Button(w, text="Очистить все", command=lambda: (self.notifications.clear(), self.notif_btn.config(text="🔔"), w.destroy()), bg=self.COLORS["button_bg"], fg=self.COLORS["button_fg"]).pack(fill=tk.X, padx=8, pady=5)
         lb = tk.Listbox(w, bg=self.COLORS["entry_bg"], fg=self.COLORS["fg"]); lb.pack(fill=tk.BOTH, expand=True, padx=8, pady=5)
         for ts, src, ttl, txt in self.notifications: lb.insert(tk.END, f"[{ts}] {src} — {ttl}: {txt}")
+    def toggle_show_desktop(self):
+        self._desk_min = not getattr(self, "_desk_min", False)
+        if os.name != "nt":
+            os.system(f"wmctrl -k {'on' if self._desk_min else 'off'} >/dev/null 2>&1")
+        for w, _ in self.open_windows:
+            if isinstance(w, tk.Toplevel):
+                w.iconify() if self._desk_min else w.deiconify()
     def upd_bat(self):
         if psutil and hasattr(psutil, "sensors_battery") and psutil.sensors_battery():
             b = psutil.sensors_battery()
@@ -2332,6 +2348,21 @@ class SkyOS:
     def open_paint(self):
         PaintApp(self)
 
+    def open_installer(self):
+        if os.name == "nt":
+            messagebox.showinfo("Установщик", "Доступно только при загрузке с SkyOS Live-ISO!"); return
+        w = tk.Toplevel(self.root); w.title("Установка SkyOS на диск"); w.geometry("460x320"); w.configure(bg=self.COLORS["bg"]); w.attributes("-topmost", True)
+        tk.Label(w, text="Выберите целевой диск (ВНИМАНИЕ: данные на нём будут очищены!):", bg=self.COLORS["bg"], fg=self.COLORS["fg"]).pack(pady=8)
+        lb = tk.Listbox(w, bg=self.COLORS["entry_bg"], fg=self.COLORS["fg"]); lb.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
+        disks = [l for l in subprocess.check_output(["lsblk", "-dno", "NAME,SIZE,MODEL"], text=True).splitlines() if not l.startswith(("loop", "sr"))]
+        for d in disks: lb.insert(tk.END, f"/dev/{d}")
+        def do_inst():
+            if not lb.curselection(): return
+            dev = lb.get(lb.curselection()[0]).split()[0]
+            if messagebox.askyesno("Подтверждение", f"Записать SkyOS на {dev}? Все данные на {dev} удалятся!", parent=w):
+                os.system(f"xterm -e 'sudo dd if=/dev/sr0 of={dev} bs=4M status=progress && sync' || sudo dd if=/dev/sr0 of={dev} bs=4M &")
+                messagebox.showinfo("Установка", f"Запись образа на {dev} запущена в фоне!", parent=w); w.destroy()
+        tk.Button(w, text="🚀 Установить на выбранный диск", command=do_inst, bg=self.COLORS["button_bg"], fg=self.COLORS["button_fg"]).pack(pady=10)
     def open_settings(self):
         SettingsApp(self)
 
@@ -2469,6 +2500,8 @@ class FileManagerApp(AppWindow):
     def open_drives_menu(self):
         m = tk.Menu(self.win, tearoff=0, bg=self.bg, fg=self.fg)
         m.add_command(label="🏠 Папка SkyOS", command=lambda: self.jump_to(self.parent.SKYOS_ROOT))
+        if os.name != "nt":
+            m.add_command(label="🔌 Подключить несмонтированные USB/Диски", command=self.mount_all_usb)
         for base in ("/media", "/mnt", "/run/media"):
             if os.path.isdir(base):
                 for root, dirs, _ in os.walk(base):
@@ -2476,6 +2509,14 @@ class FileManagerApp(AppWindow):
                         full = os.path.join(root, d)
                         m.add_command(label=f"💾 {d} ({full})", command=lambda p=full: self.jump_to(p))
         m.post(self.win.winfo_pointerx(), self.win.winfo_pointery())
+    def mount_all_usb(self):
+        out = subprocess.check_output(["lsblk", "-rno", "NAME,TYPE,MOUNTPOINT"], text=True)
+        cnt = 0
+        for l in out.splitlines():
+            p = l.split(" ")
+            if len(p) >= 2 and p[1] == "part" and (len(p) < 3 or not p[2]):
+                if subprocess.run(["udisksctl", "mount", "-b", f"/dev/{p[0]}"], capture_output=True).returncode == 0: cnt += 1
+        messagebox.showinfo("Диски", f"Подключено разделов: {cnt}")
     def jump_to(self, p):
         self.current_dir = p; self.add_to_history(p); self.refresh_list()
     def new_text_file(self):

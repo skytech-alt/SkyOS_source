@@ -1,15 +1,21 @@
 #!/bin/bash
 set -e
 
+if [ ! -f /root/SkyOS.py ]; then
+    echo "❌ Файл /root/SkyOS.py не найден!"
+    exit 1
+fi
+
 apt-get update
 apt-get install -y live-build squashfs-tools xorriso isolinux syslinux-common
 
 rm -rf /root/skyos_iso_build
 mkdir -p /root/skyos_iso_build && cd /root/skyos_iso_build
 
-H="mirror.yandex.ru"
-MIRROR="http://$H/debian/"
-PYPI="https://$H/mirrors/pypi/simple/"
+H_DEB="mirror.yandex.ru"
+H_ALI="https://aliyun.com"
+MIRROR="http://$H_DEB/debian/"
+PYPI="https://$H_ALI/pypi/simple/"
 
 lb config \
   --distribution bookworm \
@@ -21,7 +27,11 @@ lb config \
   --bootappend-live "boot=live components quiet splash autologin" \
   --archive-areas "main contrib non-free non-free-firmware"
 
-mkdir -p config/package-lists config/includes.chroot/opt/skyos config/includes.chroot/etc/xdg/openbox config/includes.chroot/etc/lightdm/lightdm.conf.d config/hooks/live
+mkdir -p config/package-lists \
+         config/includes.chroot/opt/skyos \
+         config/includes.chroot/etc/xdg/openbox \
+         config/includes.chroot/etc/lightdm/lightdm.conf.d \
+         config/hooks/live
 
 cat << 'PKGS' > config/package-lists/skyos.list.chroot
 xorg
@@ -46,6 +56,7 @@ cp /root/SkyOS.py config/includes.chroot/opt/skyos/SkyOS.py
 
 cat << HOOK > config/hooks/live/01-pip-packages.hook.chroot
 #!/bin/sh
+chmod -R 777 /opt/skyos
 pip3 install --break-system-packages -i $PYPI PySide6 skyforge-lang || true
 HOOK
 chmod +x config/hooks/live/01-pip-packages.hook.chroot
@@ -53,6 +64,7 @@ chmod +x config/hooks/live/01-pip-packages.hook.chroot
 cat << 'AUTO' > config/includes.chroot/etc/xdg/openbox/autostart
 xset s off &
 xset -dpms &
+sleep 2
 export SKYOS_ISO=1
 cd /opt/skyos
 while true; do
@@ -69,4 +81,4 @@ user-session=openbox
 LGT
 
 lb build
-echo "🎉 ГОТОВО! Файл: /root/skyos_iso_build/live-image-amd64.hybrid.iso"
+echo "🎉 ГОТОВО! Финальный образ: /root/skyos_iso_build/live-image-amd64.hybrid.iso"

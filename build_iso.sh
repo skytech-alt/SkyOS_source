@@ -63,12 +63,14 @@ cat << 'USERS' > config/includes.chroot/opt/skyos/users.json
 USERS
 
 # Установка PySide6 с зеркала Tsinghua + права на /opt/skyos
-cat << HOOK > config/hooks/live/01-pip-packages.hook.chroot
+U="pypi.tuna.tsinghua.edu.cn"
+cat << EOF > /root/skyos_iso_build/config/hooks/live/01-pip-packages.hook.chroot
 #!/bin/sh
 chmod -R 777 /opt/skyos
-pip3 install --break-system-packages -i $PYPI PySide6 skyforge-lang
-HOOK
-chmod +x config/hooks/live/01-pip-packages.hook.chroot
+pip3 install --break-system-packages -i https://$U/simple PySide6 skyforge-lang
+EOF
+chmod +x /root/skyos_iso_build/config/hooks/live/01-pip-packages.hook.chroot
+cd /root/skyos_iso_build && lb build
 
 # Чистый конфиг Openbox БЕЗ <layer>below</layer> (убирает мигание при кликах)
 cat << 'RC' > config/includes.chroot/etc/xdg/openbox/rc.xml

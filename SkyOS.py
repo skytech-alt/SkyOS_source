@@ -1,5 +1,5 @@
 import os
-os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--no-sandbox --disable-gpu --disable-dev-shm-usage --single-process"
+os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--no-sandbox --disable-gpu --disable-dev-shm-usage"
 os.environ["QT_QPA_PLATFORM"] = "xcb"
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
@@ -39,6 +39,25 @@ except ImportError:
     psutil = None
 from pathlib import Path
 from datetime import datetime, timedelta
+
+def _patch_messagebox_topmost():
+    for _fn_name in ("showinfo", "showwarning", "showerror", "askyesno", "askokcancel", "askyesnocancel"):
+        _orig = getattr(messagebox, _fn_name)
+        def _make_wrapper(fn):
+            def _wrapped(title=None, message=None, **options):
+                if "parent" not in options and tk._default_root is not None:
+                    _top = tk.Toplevel(tk._default_root)
+                    _top.withdraw()
+                    _top.attributes("-topmost", True)
+                    options["parent"] = _top
+                    try:
+                        return fn(title, message, **options)
+                    finally:
+                        _top.destroy()
+                return fn(title, message, **options)
+            return _wrapped
+        setattr(messagebox, _fn_name, _make_wrapper(_orig))
+_patch_messagebox_topmost()
 
 sys.stdout = open('/tmp/skyos_debug.log' if os.name != 'nt' else 'skyos_debug.log', 'w', encoding='utf-8')
 sys.stderr = sys.stdout
@@ -2286,6 +2305,8 @@ class AppWindow:
         self.win.resizable(*resizable)
         parent.add_window_to_taskbar(title, self.win)
         self.center_window()
+        self.win.lift()
+        self.win.focus_force()
         self.bg = parent.COLORS["bg"]
         self.fg = parent.COLORS["fg"]
         self.button_bg = parent.COLORS["button_bg"]
@@ -5483,8 +5504,14 @@ class BrowserApp:
         os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--no-sandbox --disable-gpu --disable-dev-shm-usage")
         app = QApplication(sys.argv)
 
+        from PySide6.QtWebEngineCore import QWebEngineSettings
         profile = QWebEngineProfile.defaultProfile()
         profile.setDownloadPath(downloads_dir)
+        s = profile.settings()
+        s.setAttribute(QWebEngineSettings.WebAttribute.JavascriptEnabled, True)
+        s.setAttribute(QWebEngineSettings.WebAttribute.LocalStorageEnabled, True)
+        s.setAttribute(QWebEngineSettings.WebAttribute.JavascriptCanOpenWindows, True)
+        s.setAttribute(QWebEngineSettings.WebAttribute.AllowRunningInsecureContent, True)
 
         window = QMainWindow()
         window.setWindowTitle("SkyOS Browser")

@@ -1001,7 +1001,8 @@ class SkyOS:
             w = self.root.winfo_screenwidth()
             h = self.root.winfo_screenheight()
             self.root.geometry(f"{w}x{h}+0+0")
-            self.root.resizable(False, False)
+            if shutil.which("wine"):
+                threading.Thread(target=lambda: os.system("wineboot --init >/dev/null 2>&1"), daemon=True).start()
         else:
             self.root.geometry("1024x768")
         self.root.configure(bg=self.COLORS["desktop_bg"])

@@ -997,7 +997,11 @@ class SkyOS:
         self.root = tk.Tk()
         self.root.title(f"{self.APP_NAME} {self.VERSION} - {self.computer_name} - Пользователь: {self.current_user}")
         if os.environ.get("SKYOS_ISO") == "1":
-            self.root.attributes("-fullscreen", True)
+            self.root.update_idletasks()
+            w = self.root.winfo_screenwidth()
+            h = self.root.winfo_screenheight()
+            self.root.overrideredirect(True)
+            self.root.geometry(f"{w}x{h}+0+0")
         else:
             self.root.geometry("1024x768")
         self.root.configure(bg=self.COLORS["desktop_bg"])

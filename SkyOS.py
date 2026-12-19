@@ -40,7 +40,7 @@ except ImportError:
 from pathlib import Path
 from datetime import datetime, timedelta
 
-sys.stdout = open('skyos_debug.log', 'w', encoding='utf-8')
+sys.stdout = open('/tmp/skyos_debug.log' if os.name != 'nt' else 'skyos_debug.log', 'w', encoding='utf-8')
 sys.stderr = sys.stdout
 print("=== SkyOS запущен ===", flush=True)
 
@@ -1611,9 +1611,14 @@ class SkyOS:
             print("⚠️ VLC не установлен. Медиаплеер будет недоступен.")
     # ---------- Рабочий стол ----------
     def on_root_resize(self, e):
-        if self.resize_timer:
-            self.root.after_cancel(self.resize_timer)
-        self.resize_timer = self.root.after(300, self.delayed_resize)
+        if e.widget == self.root:
+            sz = (e.width, e.height)
+            if getattr(self, '_last_root_sz', None) == sz:
+                return
+            self._last_root_sz = sz
+            if self.resize_timer:
+                self.root.after_cancel(self.resize_timer)
+            self.resize_timer = self.root.after(500, self.delayed_resize)
 
     def delayed_resize(self):
         self.set_wallpaper(self.DEFAULT_WALLPAPER)
@@ -1968,9 +1973,7 @@ class SkyOS:
         self._setting_wallpaper = True
         
         try:
-            if self.wallpaper_label:
-                self.wallpaper_label.destroy()
-                self.wallpaper_label = None
+            pass
                 
             if path and os.path.isfile(path):
                 try:
@@ -1982,10 +1985,13 @@ class SkyOS:
                     else:
                         img = img.resize((1024, 768), Image.Resampling.LANCZOS)
                     self.wallpaper_image = ImageTk.PhotoImage(img)
-                    self.wallpaper_label = tk.Label(self.desktop_canvas, image=self.wallpaper_image)
-                    self.wallpaper_label.bind("<Button-3>", self.show_desktop_context_menu)
-                    self.wallpaper_label.place(x=0, y=0, relwidth=1, relheight=1)
-                    self.wallpaper_label.lower()
+                    if getattr(self, 'wallpaper_label', None) is None or not self.wallpaper_label.winfo_exists():
+                        self.wallpaper_label = tk.Label(self.desktop_canvas, image=self.wallpaper_image, bd=0, highlightthickness=0)
+                        self.wallpaper_label.bind("<Button-3>", self.show_desktop_context_menu)
+                        self.wallpaper_label.place(x=0, y=0, relwidth=1, relheight=1)
+                        self.wallpaper_label.lower()
+                    else:
+                        self.wallpaper_label.configure(image=self.wallpaper_image)
                 except Exception as e:
                     print(f"Ошибка обоев: {e}")
             else:
@@ -7714,5 +7720,7 @@ if __name__ == "__main__":
             fcntl.flock(_lock_fp, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except IOError:
             sys.exit(0)
+    if os.name != 'nt':
+        multiprocessing.set_start_method('spawn', force=True)
     multiprocessing.freeze_support()  # обязательно для PyInstaller
     SkyOS()

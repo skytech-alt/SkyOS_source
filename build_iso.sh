@@ -13,9 +13,8 @@ rm -rf /root/skyos_iso_build
 mkdir -p /root/skyos_iso_build && cd /root/skyos_iso_build
 
 H_DEB="mirror.yandex.ru"
-H_ALI="https://aliyun.com"
 MIRROR="http://$H_DEB/debian/"
-PYPI="https://$H_ALI/pypi/simple/"
+PYPI="http://$H_DEB/pypi/simple/"
 
 lb config \
   --distribution bookworm \
@@ -57,9 +56,24 @@ cp /root/SkyOS.py config/includes.chroot/opt/skyos/SkyOS.py
 cat << HOOK > config/hooks/live/01-pip-packages.hook.chroot
 #!/bin/sh
 chmod -R 777 /opt/skyos
-pip3 install --break-system-packages -i $PYPI PySide6 skyforge-lang || true
+pip3 install --break-system-packages -i $PYPI --trusted-host $H_DEB PySide6 skyforge-lang || true
 HOOK
 chmod +x config/hooks/live/01-pip-packages.hook.chroot
+
+cat << 'RC' > config/includes.chroot/etc/xdg/openbox/rc.xml
+<?xml version="1.0" encoding="UTF-8"?>
+<openbox_config xmlns="http://openbox.org">
+  <applications>
+    <application type="normal">
+      <decor>no</decor>
+      <maximized>yes</maximized>
+    </application>
+    <application type="dialog">
+      <decor>yes</decor>
+    </application>
+  </applications>
+</openbox_config>
+RC
 
 cat << 'AUTO' > config/includes.chroot/etc/xdg/openbox/autostart
 xset s off &

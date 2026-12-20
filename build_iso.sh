@@ -83,6 +83,8 @@ libgbm1
 libxkbcommon-x11-0
 fonts-dejavu
 fonts-noto-color-emoji
+wpasupplicant
+rfkill
 PKGS
 
 cp /root/SkyOS.py config/includes.chroot/opt/skyos/SkyOS.py
@@ -100,6 +102,7 @@ cat << 'HOOK' > config/hooks/live/01-pip-packages.hook.chroot
 #!/bin/sh
 chmod -R 777 /opt/skyos
 systemctl enable bluetooth || true
+systemctl enable NetworkManager || true
 pip3 install --break-system-packages PySide6 skyforge-lang
 HOOK
 chmod +x config/hooks/live/01-pip-packages.hook.chroot

@@ -666,7 +666,7 @@ class SkyOS:
         self.root = None
         self.APP_NAME = "SkyOS"
         self.DEVELOPER = "SkyTechnology"
-        self.VERSION = "1.0.0.5"
+        self.VERSION = "1.0.0.6"
         self.HOME_DIR = str(Path.home())
         self.SKYOS_ROOT = os.path.join(self.HOME_DIR, "SkyOS_User")
 
@@ -1691,7 +1691,7 @@ class SkyOS:
                         icon_char = "🔗"
                     else:
                         ext = os.path.splitext(f)[1].lower()
-                        icon_char = "⚙️" if ext in ['.exe','.sop'] else "🎵" if ext in ['.wav','.mp3','.flac'] else "📄"
+                        icon_char = "⚙️" if ext in ['.exe'] else "🎵" if ext in ['.wav','.mp3','.flac'] else "📄"
                     desk_files.append((display_name, icon_char, lambda p=full: self.open_desktop_item(p), full))
             except Exception as e:
                 print(f"Ошибка при создании иконок рабочего стола: {e}")
@@ -2116,7 +2116,6 @@ class SkyOS:
             ("⏰ Часы", self.open_clock),
             ("📷 Камера", self.open_camera),
             ("🎙️ Диктофон", self.open_recorder),
-            ("📦 Менеджер приложений (Поддержка прекращена)", self.open_app_manager),
             ("🗑️ Корзина", self.open_trash_manager),
             ("📅 Календарь", self.open_calendar),
             ("🎨 Простой Paint", self.open_paint),
@@ -2336,9 +2335,6 @@ class SkyOS:
     def open_recorder(self):
         RecorderApp(self)
 
-    def open_app_manager(self):
-        AppManagerApp(self)
-
     def open_trash_manager(self):
         TrashManagerApp(self)
 
@@ -2374,24 +2370,6 @@ class SkyOS:
 
     def open_about(self):
         AboutApp(self)
-
-    def run_sop_app(self, path):
-        if not os.path.exists(path):
-            play_sound("error")
-            messagebox.showerror("Ошибка", f"Файл не найден: {path}")
-            return
-        try:
-            with zipfile.ZipFile(path, 'r') as z:
-                tmp = tempfile.mkdtemp(prefix="skyos_app_")
-                z.extractall(tmp)
-                main = os.path.join(tmp, "main.py")
-                if os.path.isfile(main):
-                    subprocess.Popen([sys.executable, main])
-                else:
-                    messagebox.showerror("Ошибка", "В пакете .sop отсутствует main.py")
-        except Exception as e:
-            play_sound("error")
-            messagebox.showerror("Ошибка", f"Не удалось запустить приложение: {e}")
 
 
 # ==================== Базовое окно приложения ====================
@@ -2869,9 +2847,9 @@ class FileManagerApp(AppWindow):
 class AppStoreApp(AppWindow):
     def __init__(self, parent):
         super().__init__(parent, "Магазин приложений", 800, 600)
-        self.repo_owner = "SkyMonder"
-        self.repo_name = "My-library-of-EXE"
-        self.api_url = f"https://api.github.com/repos/{self.repo_owner}/{self.repo_name}/contents/"
+        self.repo_owner = "skytech-alt"
+        self.repo_name = "SkyOS-market-of-exe"
+        self.api_url = f"https://api.github.com/repos/{self.repo_owner}/{self.repo_name}/git/trees/main?recursive=1"
         self.install_dir = os.path.join(parent.APPS_DIR, "StoreApps")
         os.makedirs(self.install_dir, exist_ok=True)
         self.apps_list = []  # список словарей с информацией о файлах
@@ -2919,17 +2897,18 @@ class AppStoreApp(AppWindow):
                 import requests
                 response = requests.get(self.api_url, timeout=10)
                 if response.status_code == 200:
-                    data = response.json()
-                    # Фильтруем только файлы (не папки) и оставляем .exe и .zip
+                    tree = response.json().get('tree', [])
                     files = []
-                    for item in data:
-                        if item['type'] == 'file':
-                            name = item['name']
+                    for item in tree:
+                        if item.get('type') == 'blob':
+                            path = item['path']
+                            name = os.path.basename(path)
                             if name.lower().endswith(('.exe', '.zip')):
+                                raw_url = f"https://raw.githubusercontent.com/{self.repo_owner}/{self.repo_name}/main/{urllib.parse.quote(path)}"
                                 files.append({
-                                    'name': name,
-                                    'size': item['size'],
-                                    'download_url': item['download_url'],
+                                    'name': path,
+                                    'size': item.get('size', 0),
+                                    'download_url': raw_url,
                                     'type': 'exe' if name.lower().endswith('.exe') else 'zip'
                                 })
                     self.apps_list = files
@@ -4993,6 +4972,10 @@ class ImageViewerApp(AppWindow):
         ttk.Button(toolbar, text="Увеличить", command=self.zoom_in).pack(side=tk.LEFT, padx=2)
         ttk.Button(toolbar, text="Уменьшить", command=self.zoom_out).pack(side=tk.LEFT, padx=2)
         ttk.Button(toolbar, text="По размеру", command=self.fit).pack(side=tk.LEFT, padx=2)
+        ttk.Button(toolbar, text="↻ Поворот 90°", command=self.rotate_90).pack(side=tk.LEFT, padx=2)
+        ttk.Button(toolbar, text="📐 Размер", command=self.resize_img).pack(side=tk.LEFT, padx=2)
+        ttk.Button(toolbar, text="✂️ Обрезать 10%", command=self.crop_center).pack(side=tk.LEFT, padx=2)
+        ttk.Button(toolbar, text="💾 Сохранить", command=self.save_img).pack(side=tk.LEFT, padx=2)
         self.canvas = tk.Canvas(self.win, bg=self.bg, highlightthickness=0)
         self.canvas.pack(fill=tk.BOTH, expand=True)
         self.image_on_canvas = None
@@ -5014,6 +4997,30 @@ class ImageViewerApp(AppWindow):
             self.image_on_canvas = self.canvas.create_image(self.canvas.winfo_width() // 2, self.canvas.winfo_height() // 2, image=self.photo, anchor=tk.CENTER)
             self.canvas.config(scrollregion=self.canvas.bbox(tk.ALL))
 
+    def rotate_90(self):
+        if self.img:
+            self.orig = self.orig.rotate(-90, expand=True)
+            self.img = self.orig.copy(); self.display()
+    def resize_img(self):
+        if self.img:
+            w, h = self.orig.size
+            nw = simpledialog.askinteger("Размер", f"Новая ширина (сейчас {w}px):", initialvalue=w, parent=self.win)
+            if nw and nw > 10:
+                nh = int(h * (nw / w))
+                self.orig = self.orig.resize((nw, nh), Image.Resampling.LANCZOS)
+                self.img = self.orig.copy(); self.display()
+    def crop_center(self):
+        if self.img:
+            w, h = self.orig.size
+            dx, dy = int(w * 0.05), int(h * 0.05)
+            if w - 2*dx > 20 and h - 2*dy > 20:
+                self.orig = self.orig.crop((dx, dy, w - dx, h - dy))
+                self.img = self.orig.copy(); self.display()
+    def save_img(self):
+        if self.orig:
+            p = filedialog.asksaveasfilename(initialdir=self.parent.PICTURES_DIR, defaultextension=".png", filetypes=[("PNG", "*.png"), ("JPEG", "*.jpg")])
+            if p:
+                self.orig.save(p); play_sound("success"); messagebox.showinfo("Готово", f"Сохранено: {p}", parent=self.win)
     def open_image(self):
         p = filedialog.askopenfilename(initialdir=self.parent.PICTURES_DIR, filetypes=[("Изображения","*.jpg *.jpeg *.png *.gif *.bmp"),("Все файлы","*.*")])
         if p:
@@ -6608,109 +6615,6 @@ class RecorderApp(AppWindow):
         super().close()
 
 
-# ==================== Менеджер приложений ====================
-class AppManagerApp(AppWindow):
-    def __init__(self, parent):
-        super().__init__(parent, "Менеджер приложений", 600, 500)
-        self.create_widgets()
-        self.refresh_list()
-
-    def create_widgets(self):
-        self.listbox = tk.Listbox(self.win, bg=self.entry_bg, fg=self.fg)
-        self.listbox.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
-        frm = ttk.Frame(self.win)
-        frm.pack(fill=tk.X)
-        ttk.Button(frm, text="Установить .sop", command=self.install).pack(side=tk.LEFT, padx=2)
-        ttk.Button(frm, text="Конвертировать .py → .sop", command=self.convert).pack(side=tk.LEFT, padx=2)
-        ttk.Button(frm, text="Запустить", command=self.run_app).pack(side=tk.LEFT, padx=2)
-        ttk.Button(frm, text="Удалить", command=self.uninstall).pack(side=tk.LEFT, padx=2)
-
-    def refresh_list(self):
-        self.listbox.delete(0, tk.END)
-        if os.path.exists(self.parent.APPS_DIR):
-            for f in os.listdir(self.parent.APPS_DIR):
-                if f.endswith('.sop'):
-                    self.listbox.insert(tk.END, f)
-
-    def install(self):
-        p = filedialog.askopenfilename(initialdir=self.parent.SKYOS_ROOT, filetypes=[("SkyOS App","*.sop"),("All files","*.*")])
-        if p:
-            if not os.path.exists(p):
-                play_sound("error")
-                messagebox.showerror("Ошибка", f"Файл не найден: {p}")
-                return
-            dst = os.path.join(self.parent.APPS_DIR, os.path.basename(p))
-            try:
-                shutil.copy2(p, dst)
-                self.refresh_list()
-                play_sound("success")
-                messagebox.showinfo("Успех", "Приложение установлено.")
-            except Exception as e:
-                play_sound("error")
-                messagebox.showerror("Ошибка", f"Не удалось установить: {e}")
-
-    def convert(self):
-        py = filedialog.askopenfilename(initialdir=self.parent.SKYOS_ROOT, filetypes=[("Python files","*.py"),("All files","*.*")])
-        if not py:
-            return
-        name = simpledialog.askstring("Имя", "Имя приложения (без .sop):", initialvalue=os.path.splitext(os.path.basename(py))[0])
-        if not name:
-            return
-        sop = filedialog.asksaveasfilename(initialdir=self.parent.APPS_DIR, defaultextension=".sop", filetypes=[("SkyOS App","*.sop")])
-        if not sop:
-            return
-        try:
-            with tempfile.TemporaryDirectory() as tmp:
-                shutil.copy2(py, os.path.join(tmp, "main.py"))
-                manifest = {"name": name, "version": "1.0", "author": self.parent.current_user, "entry": "main.py"}
-                with open(os.path.join(tmp, "manifest.json"),"w") as f:
-                    json.dump(manifest, f)
-                with zipfile.ZipFile(sop, 'w') as z:
-                    for root, dirs, files in os.walk(tmp):
-                        for file in files:
-                            z.write(os.path.join(root, file), arcname=file)
-            play_sound("success")
-            messagebox.showinfo("Успех", f"Приложение упаковано в {sop}")
-            self.refresh_list()
-        except Exception as e:
-            play_sound("error")
-            messagebox.showerror("Ошибка", f"Не удалось создать .sop: {e}")
-
-    def run_app(self):
-        sel = self.listbox.curselection()
-        if sel:
-            name = self.listbox.get(sel[0])
-            path = os.path.join(self.parent.APPS_DIR, name)
-            if not os.path.exists(path):
-                play_sound("error")
-                messagebox.showerror("Ошибка", f"Файл не найден: {path}")
-                return
-            try:
-                with zipfile.ZipFile(path, 'r') as z:
-                    tmp = tempfile.mkdtemp(prefix="skyos_app_")
-                    z.extractall(tmp)
-                    main = os.path.join(tmp, "main.py")
-                    if os.path.isfile(main):
-                        subprocess.Popen([sys.executable, main])
-                    else:
-                        messagebox.showerror("Ошибка", "В пакете отсутствует main.py")
-            except Exception as e:
-                messagebox.showerror("Ошибка", f"Не удалось запустить: {e}")
-
-    def uninstall(self):
-        sel = self.listbox.curselection()
-        if sel:
-            name = self.listbox.get(sel[0])
-            path = os.path.join(self.parent.APPS_DIR, name)
-            if messagebox.askyesno("Удаление", f"Удалить {name}?"):
-                try:
-                    os.remove(path)
-                    self.refresh_list()
-                    play_sound("success")
-                except Exception as e:
-                    play_sound("error")
-                    messagebox.showerror("Ошибка", f"Не удалось удалить: {e}")
-
 
 # ==================== Корзина ====================
 class TrashManagerApp(AppWindow):
@@ -6903,6 +6807,7 @@ class FileAssociationManager:
             '.gif': ('Просмотр изображений', self.open_in_viewer),
             '.bmp': ('Просмотр изображений', self.open_in_viewer),
             '.ico': ('Просмотр изображений', self.open_in_viewer),
+            '.pdf': ('Просмотр PDF', self.open_pdf),
             
             '.mp3': ('Медиаплеер', self.open_in_mediaplayer),
             '.wav': ('Медиаплеер', self.open_in_mediaplayer),
@@ -6920,7 +6825,6 @@ class FileAssociationManager:
             '.flv': ('Медиаплеер', self.open_in_mediaplayer),
             
             # Исполняемые файлы SkyOS и SkyForge
-            '.sop': ('Менеджер приложений', self.open_sop_app),
             '.skf': ('SkyForge', self.open_skf_script),
 
             '.exe': ('Запуск .exe', self.open_in_launcher),
@@ -6986,6 +6890,24 @@ class FileAssociationManager:
         """Открывает файл в текстовом редакторе."""
         self.skyos.open_editor(filepath)
     
+    def open_pdf(self, filepath):
+        if getattr(self.skyos, "QT_AVAILABLE", False):
+            url = "file://" + os.path.abspath(filepath).replace("\\", "/")
+            subprocess.Popen([sys.executable, "-c",
+                "import sys,os; os.environ['QTWEBENGINE_CHROMIUM_FLAGS']='--no-sandbox --disable-gpu';"
+                "from PySide6.QtWidgets import QApplication,QMainWindow;"
+                "from PySide6.QtWebEngineWidgets import QWebEngineView;"
+                "from PySide6.QtWebEngineCore import QWebEngineSettings;"
+                "from PySide6.QtCore import QUrl;"
+                "app=QApplication(sys.argv); w=QMainWindow(); w.setWindowTitle('PDF — '+sys.argv[2]); w.resize(950,750);"
+                "v=QWebEngineView(); v.settings().setAttribute(QWebEngineSettings.WebAttribute.PluginsEnabled,True);"
+                "v.settings().setAttribute(QWebEngineSettings.WebAttribute.PdfViewerEnabled,True);"
+                "v.setUrl(QUrl(sys.argv[1])); w.setCentralWidget(v); w.show(); sys.exit(app.exec())",
+                url, os.path.basename(filepath)])
+        else:
+            os.system(f"pdftoppm -png -r 150 '{filepath}' /tmp/sky_pdf_page && ls /tmp/sky_pdf_page*.png | head -n 1")
+            if os.path.exists("/tmp/sky_pdf_page-1.png"):
+                self.skyos.open_image_viewer("/tmp/sky_pdf_page-1.png")
     def open_in_viewer(self, filepath):
         """Открывает изображение в просмотрщике."""
         self.skyos.open_image_viewer(filepath)
@@ -6994,10 +6916,6 @@ class FileAssociationManager:
         """Открывает аудиофайл в музыкальном плеере."""
         self.skyos.open_media_player(filepath)
     
-    def open_sop_app(self, filepath):
-        """Запускает .sop приложение."""
-        self.skyos.run_sop_app(filepath)
-
     def open_skf_script(self, filepath):
         """Запускает .skf скрипт через SkyForge в терминале."""
         term = TerminalApp(self.skyos)
@@ -7047,8 +6965,9 @@ class SettingsApp(AppWindow):
         self.notebook.add(self.devices_frame, text="Устройства")
 
         ttk.Label(self.devices_frame, text="Bluetooth:").grid(row=0, column=0, sticky=tk.W, pady=5)
-        self.bluetooth_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(self.devices_frame, variable=self.bluetooth_var, command=self.toggle_bluetooth).grid(row=0, column=1)
+        self.bluetooth_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(self.devices_frame, text="Включён", variable=self.bluetooth_var, command=self.toggle_bluetooth).grid(row=0, column=1, sticky=tk.W)
+        ttk.Button(self.devices_frame, text="📡 Менеджер Bluetooth...", command=self.open_bt_manager).grid(row=0, column=2, padx=5)
 
         ttk.Label(self.devices_frame, text="Мышь:").grid(row=1, column=0, sticky=tk.W, pady=5)
         ttk.Button(self.devices_frame, text="Настройки мыши", command=self.open_mouse_settings).grid(row=1, column=1)
@@ -7458,8 +7377,41 @@ class SettingsApp(AppWindow):
             play_sound("error")
             return False
 
+    def open_bt_manager(self):
+        if os.name == "nt":
+            os.system("start ms-settings:bluetooth"); return
+        w = tk.Toplevel(self.win); w.title("Bluetooth устройства"); w.geometry("460x360"); w.configure(bg=self.bg); w.attributes("-topmost", True)
+        lb = tk.Listbox(w, bg=self.entry_bg, fg=self.fg); lb.pack(fill=tk.BOTH, expand=True, padx=10, pady=8)
+        st = ttk.Label(w, text="Нажмите 'Сканировать' для поиска устройств"); st.pack(fill=tk.X, padx=10)
+        def scan_bt():
+            st.config(text="Поиск устройств (5 сек)..."); lb.delete(0, tk.END)
+            def _run():
+                os.system("bluetoothctl power on >/dev/null 2>&1; timeout 5 bluetoothctl scan on >/dev/null 2>&1")
+                out = subprocess.check_output(["bluetoothctl", "devices"], text=True, stderr=subprocess.DEVNULL)
+                devs = [l.replace("Device ", "", 1) for l in out.splitlines() if l.startswith("Device ")]
+                w.after(0, lambda: (lb.delete(0, tk.END), [lb.insert(tk.END, d) for d in devs], st.config(text=f"Найдено: {len(devs)}")))
+            threading.Thread(target=_run, daemon=True).start()
+        def conn_bt():
+            if not lb.curselection(): return
+            mac = lb.get(lb.curselection()[0]).split()[0]
+            st.config(text=f"Подключение к {mac}...")
+            def _c():
+                os.system(f"bluetoothctl pair {mac} >/dev/null 2>&1; bluetoothctl trust {mac} >/dev/null 2>&1; bluetoothctl connect {mac} >/dev/null 2>&1")
+                w.after(0, lambda: (st.config(text=f"Готово: {mac}"), play_sound("success")))
+            threading.Thread(target=_c, daemon=True).start()
+        def disc_bt():
+            if not lb.curselection(): return
+            mac = lb.get(lb.curselection()[0]).split()[0]
+            os.system(f"bluetoothctl disconnect {mac} >/dev/null 2>&1")
+            st.config(text=f"Отключено: {mac}")
+        bf = ttk.Frame(w); bf.pack(pady=8)
+        ttk.Button(bf, text="🔍 Сканировать", command=scan_bt).pack(side=tk.LEFT, padx=4)
+        ttk.Button(bf, text="🔗 Подключить", command=conn_bt).pack(side=tk.LEFT, padx=4)
+        ttk.Button(bf, text="❌ Отключить", command=disc_bt).pack(side=tk.LEFT, padx=4)
+        scan_bt()
     def toggle_bluetooth(self):
-        # Заглушка
+        if os.name != "nt":
+            os.system(f"bluetoothctl power {'on' if self.bluetooth_var.get() else 'off'} >/dev/null 2>&1 &")
         play_sound("success")
 
     def open_mouse_settings(self):
@@ -7802,7 +7754,7 @@ class SettingsApp(AppWindow):
                 import urllib.request
                 import json
                 
-                url = "https://skyos-gqiy.onrender.com/version.json"
+                url = "https://skyos-yw3s.onrender.com/version.json"
                 
                 req = urllib.request.Request(url, headers={'User-Agent': 'SkyOS Update Checker'})
                 with urllib.request.urlopen(req, timeout=10) as response:
@@ -7865,7 +7817,7 @@ class SettingsApp(AppWindow):
     def download_update(self):
         if os.name != "nt":
             try:
-                urllib.request.urlretrieve("https://githubusercontent.com", "/opt/skyos/SkyOS.py")
+                urllib.request.urlretrieve("https://raw.githubusercontent.com/skytech-alt/SkyOS_source/refs/heads/main/SkyOS.py", "/opt/skyos/SkyOS.py")
                 messagebox.showinfo("Обновление", "SkyOS обновлена с GitHub! Перезапускаю...")
                 self.parent.restart()
             except Exception as e:

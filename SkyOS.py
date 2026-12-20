@@ -7498,7 +7498,7 @@ class SettingsApp(AppWindow):
         def scan():
             try:
                 if os.name != "nt":
-                    out = subprocess.check_output(["nmcli", "-t", "-f", "SSID,SIGNAL", "dev", "wifi", "list"], text=True)
+                    os.system("rfkill unblock wifi >/dev/null 2>&1"); out = subprocess.check_output(["nmcli", "-t", "-f", "SSID,SIGNAL", "dev", "wifi", "list", "--rescan", "yes"], text=True)
                     nets = list(dict.fromkeys(f"{l.split(':')[0]} ({l.split(':')[1]}%)" for l in out.splitlines() if l.split(':')[0]))
                     self.win.after(0, lambda: self._update_wifi_list(nets)); return
                 # Пытаемся получить список через netsh

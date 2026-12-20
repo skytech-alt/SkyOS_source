@@ -13,28 +13,35 @@ MIRROR="http://$H_DEB/debian/"
 
 if [ ! -d "cache" ]; then
     apt-get update
-    apt-get install -y live-build squashfs-tools xorriso isolinux syslinux-common
-    lb config \
-      --distribution bookworm \
-      --architecture amd64 \
-      --binary-images iso-hybrid \
-      --mirror-bootstrap "$MIRROR" \
-      --mirror-chroot "$MIRROR" \
-      --mirror-binary "$MIRROR" \
-      --bootappend-live "boot=live components quiet splash autologin" \
-      --archive-areas "main contrib non-free non-free-firmware"
+    apt-get install -y live-build squashfs-tools xorriso isolinux syslinux-common python3-pil
 else
     echo "♻️ Используем локальный кэш пакетов..."
     rm -rf chroot binary .build
-    mkdir -p .build && touch .build/config
 fi
+
+lb config \
+  --distribution bookworm \
+  --architecture amd64 \
+  --binary-images iso-hybrid \
+  --iso-application "SkyOS 1.0.0.6" \
+  --iso-publisher "SkyTechnology" \
+  --iso-volume "SKYOS_1_0_0_6" \
+  --mirror-bootstrap "$MIRROR" \
+  --mirror-chroot "$MIRROR" \
+  --mirror-binary "$MIRROR" \
+  --bootappend-live "boot=live components quiet splash autologin" \
+  --archive-areas "main contrib non-free non-free-firmware"
 
 mkdir -p config/package-lists \
          config/includes.chroot/opt/skyos \
          config/includes.chroot/etc/xdg/openbox \
          config/includes.chroot/etc/lightdm/lightdm.conf.d \
          config/includes.chroot/usr/share/icons/default \
-         config/hooks/live
+         config/includes.chroot/usr/share/plymouth/themes/spinner \
+         config/bootloaders/isolinux \
+         config/bootloaders/grub-pc \
+         config/hooks/live \
+         config/hooks/normal
 
 cat << 'PKGS' > config/package-lists/skyos.list.chroot
 xorg
@@ -46,16 +53,20 @@ openbox
 lightdm
 x11-xserver-utils
 breeze-cursor-theme
+plymouth
+plymouth-themes
 firmware-linux-free
 firmware-linux-nonfree
 firmware-iwlwifi
 firmware-realtek
 firmware-atheros
 firmware-brcm80211
+network-manager
+wpasupplicant
+rfkill
 bluez
 pulseaudio
 pulseaudio-module-bluetooth
-network-manager
 python3
 python3-tk
 python3-pil
@@ -83,8 +94,6 @@ libgbm1
 libxkbcommon-x11-0
 fonts-dejavu
 fonts-noto-color-emoji
-wpasupplicant
-rfkill
 PKGS
 
 cp /root/SkyOS.py config/includes.chroot/opt/skyos/SkyOS.py
@@ -92,20 +101,94 @@ cat << 'USERS' > config/includes.chroot/opt/skyos/users.json
 {"SkyMonder": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4"}
 USERS
 
+# Подготовка logo.png для меню загрузки (640x480 RGB без альфа-канала) и для Plymouth (watermark.png)
+python3 - << 'PYIMG'
+import os
+from PIL import Image, ImageDraw
+
+if os.path.exists("/root/logo.png"):
+    print("🎨 Найден /root/logo.png — адаптируем для меню загрузки и Plymouth...")
+    src = Image.open("/root/logo.png").convert("RGB")
+    # 1. Фон 640x480 для ISOLINUX и GRUB (без альфа-канала, чтобы BIOS-загрузчик не ругался)
+    boot_bg = src.resize((640, 480), Image.Resampling.LANCZOS)
+    boot_bg.save("config/bootloaders/isolinux/splash.png", "PNG")
+    boot_bg.save("config/bootloaders/grub-pc/splash.png", "PNG")
+    # 2. Логотип по центру для Plymouth boot splash (аккуратный размер 256x256)
+    wm = src.resize((256, 256), Image.Resampling.LANCZOS)
+    wm.save("config/includes.chroot/usr/share/plymouth/themes/spinner/watermark.png", "PNG")
+    wm.save("config/includes.chroot/opt/skyos/logo.png", "PNG")
+else:
+    print("⚠️ /root/logo.png не найден — создаём стандартный тёмный фон...")
+    img = Image.new("RGB", (640, 480), "#0b0f19")
+    draw = ImageDraw.Draw(img)
+    draw.text((255, 55), "SkyOS 1.0.0.6", fill="#38bdf8")
+    img.save("config/bootloaders/isolinux/splash.png", "PNG")
+    img.save("config/bootloaders/grub-pc/splash.png", "PNG")
+PYIMG
+
+cp -r /usr/share/live/build/bootloaders/isolinux/* config/bootloaders/isolinux/ 2>/dev/null || true
+cat << 'ISO_MENU' > config/bootloaders/isolinux/menu.cfg
+menu hshift 0
+menu width 82
+menu title SkyOS 1.0.0.6 — Boot Menu
+include stdmenu.cfg
+menu background splash.png
+
+label live-amd64
+    menu label ^Start SkyOS 1.0.0.6 Live (64-bit)
+    menu default
+    linux /live/vmlinuz
+    initrd /live/initrd.img
+    append boot=live components quiet splash autologin
+
+label live-failsafe
+    menu label ^Start SkyOS (Safe Graphics Mode)
+    linux /live/vmlinuz
+    initrd /live/initrd.img
+    append boot=live components nomodeset quiet splash autologin
+ISO_MENU
+
+cp -r /usr/share/live/build/bootloaders/grub-pc/* config/bootloaders/grub-pc/ 2>/dev/null || true
+cat << 'GRUB_CFG' > config/bootloaders/grub-pc/grub.cfg
+set default=0
+set timeout=5
+set menu_color_normal=cyan/black
+set menu_color_highlight=black/light-cyan
+
+menuentry "Start SkyOS 1.0.0.6 Live (64-bit)" {
+    linux /live/vmlinuz boot=live components quiet splash autologin
+    initrd /live/initrd.img
+}
+
+menuentry "Start SkyOS (Safe Graphics Mode)" {
+    linux /live/vmlinuz boot=live components nomodeset quiet splash autologin
+    initrd /live/initrd.img
+}
+GRUB_CFG
+
 cat << 'CUR' > config/includes.chroot/usr/share/icons/default/index.theme
 [Icon Theme]
 Name=Default
 Inherits=breeze_cursors
 CUR
 
-cat << 'HOOK' > config/hooks/live/01-pip-packages.hook.chroot
+cat << 'HOOK' > config/hooks/live/01-skyos-setup.hook.chroot
 #!/bin/sh
 chmod -R 777 /opt/skyos
-systemctl enable bluetooth || true
+echo "SkyOS 1.0.0.6" > /etc/issue
+sed -i 's/PRETTY_NAME=.*/PRETTY_NAME="SkyOS 1.0.0.6 (SkyTechnology)"/' /etc/os-release || true
 systemctl enable NetworkManager || true
+systemctl enable bluetooth || true
+plymouth-set-default-theme -R spinner || true
 pip3 install --break-system-packages PySide6 skyforge-lang
 HOOK
-chmod +x config/hooks/live/01-pip-packages.hook.chroot
+chmod +x config/hooks/live/01-skyos-setup.hook.chroot
+
+cat << 'BHOOK' > config/hooks/normal/99-brand-iso.hook.binary
+#!/bin/sh
+find binary/isolinux binary/boot/grub -type f \( -name "*.cfg" -o -name "*.txt" \) -exec sed -i 's/Debian GNU\/Linux/SkyOS 1.0.0.6/g; s/Debian/SkyOS/g' {} + 2>/dev/null || true
+BHOOK
+chmod +x config/hooks/normal/99-brand-iso.hook.binary
 
 cat << 'RC' > config/includes.chroot/etc/xdg/openbox/rc.xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -131,6 +214,7 @@ RC
 cat << 'AUTO' > config/includes.chroot/etc/xdg/openbox/autostart
 xset s off &
 xset -dpms &
+rfkill unblock all &
 xsetroot -cursor_name left_ptr &
 setxkbmap -layout us,ru -option grp:alt_shift_toggle,grp:ctrl_shift_toggle &
 sleep 2

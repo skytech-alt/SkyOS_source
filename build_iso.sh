@@ -11,6 +11,8 @@ mkdir -p /root/skyos_iso_build && cd /root/skyos_iso_build
 H_DEB="mirror.yandex.ru"
 MIRROR="http://$H_DEB/debian/"
 
+apt-get install -y python3-pil
+
 if [ ! -d "cache" ]; then
     apt-get update
     apt-get install -y live-build squashfs-tools xorriso isolinux syslinux-common python3-pil
@@ -179,6 +181,10 @@ echo "SkyOS 1.0.0.6" > /etc/issue
 sed -i 's/PRETTY_NAME=.*/PRETTY_NAME="SkyOS 1.0.0.6 (SkyTechnology)"/' /etc/os-release || true
 systemctl enable NetworkManager || true
 systemctl enable bluetooth || true
+if [ -f /opt/skyos/logo.png ]; then
+    find /usr/share/desktop-base /usr/share/plymouth -type f -name "*logo*.png" -exec cp /opt/skyos/logo.png {} \; 2>/dev/null || true
+    cp /opt/skyos/logo.png /usr/share/plymouth/themes/spinner/watermark.png 2>/dev/null || true
+fi
 plymouth-set-default-theme -R spinner || true
 pip3 install --break-system-packages PySide6 skyforge-lang
 HOOK

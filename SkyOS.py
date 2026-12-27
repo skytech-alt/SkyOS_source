@@ -5,9 +5,9 @@ os.environ["QT_QPA_PLATFORM"] = "xcb"
 # -*- coding: utf-8 -*-
 
 """
-SkyOS 1.0.1.6 – Абсолютно лучшая ОС на Python
+SkyOS 1.0.1.7 – Абсолютно лучшая ОС на Python
 Разработчик: SkyTechnology
-Версия: 1.0.1.6 (полная, профессиональная)
+Версия: 1.0.1.7 (полная, профессиональная)
 """
 
 import tkinter as tk
@@ -82,15 +82,24 @@ REQUIRED_PACKAGES = [
 
 import socket
 
-def has_internet_connection(host="8.8.8.8", port=53, timeout=3):
-    """Проверяет доступ к интернету через сокет без долгого ожидания."""
-    try:
-        socket.setdefaulttimeout(timeout)
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-            sock.connect((host, port))
-        return True
-    except OSError:
-        return False
+MIRROR_HOST = "skyos-pypi-mirror.onrender.com"
+MIRROR_URL = "https://skyos-pypi-mirror.onrender.com/simple/"
+
+def has_internet_connection(hosts=None, timeout=5):
+    """Проверяет доступ к интернету. Приоритет — зеркало SkyOS (РФ)."""
+    if hosts is None:
+        hosts = ((MIRROR_HOST, 443), ("8.8.8.8", 53), ("1.1.1.1", 53))
+    elif isinstance(hosts, str):
+        hosts = ((hosts, 53),)
+    for host, port in hosts:
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                sock.settimeout(timeout)
+                sock.connect((host, port))
+            return True
+        except OSError:
+            continue
+    return False
 
 
 def check_and_install_packages(parent_window):
@@ -162,29 +171,35 @@ def check_and_install_packages(parent_window):
         def install_thread():
             total = len(missing)
             for i, (import_name, pip_name) in enumerate(missing):
-                install_window.after_idle(lambda p=pip_name: status_var.set(f"Установка {p}..."))
+                install_window.after_idle(lambda p=pip_name, i=i, t=total: status_var.set(f"[{i+1}/{t}] Установка {p}..."))
                 install_window.after_idle(lambda p=i, t=total: progress_var.set((p / t) * 100))
                 log(f"📦 Устанавливаем {pip_name}...")
                 
                 try:
                     # Запускаем pip install
-                    pip_cmd = [sys.executable, "-m", "pip", "install", "-i", "https://skyos-pypi-mirror.onrender.com/simple/", "--trusted-host", "skyos-pypi-mirror.onrender.com", "--timeout", "60"]
+                    pip_cmd = [sys.executable, "-m", "pip", "install", "--no-input", "-i", MIRROR_URL, "--trusted-host", MIRROR_HOST, "--timeout", "120"]
                     log(f"Установка {pip_name} запущена, ждём...")
                     if os.name != "nt":
                         pip_cmd.append("--break-system-packages")
                     pip_cmd.append(pip_name)
-                    result = subprocess.run(pip_cmd, capture_output=True, text=True, timeout=180)
+                    result = subprocess.run(pip_cmd, capture_output=True, text=True, timeout=900)
                     if result.returncode == 0:
                         log(f"✅ {pip_name} установлен успешно")
                     else:
-                        log(f"❌ Ошибка установки {pip_name}: {result.stderr}")
+                        err_tail = (result.stderr or result.stdout or "")[-300:].strip()
+                        log(f"❌ Ошибка установки {pip_name}: {err_tail}")
+                except subprocess.TimeoutExpired:
+                    log(f"⏱️ Таймаут установки {pip_name} (900 с). Зеркало {MIRROR_HOST} отвечает слишком медленно.")
                 except Exception as e:
                     log(f"❌ Исключение при установке {pip_name}: {e}")
             
             install_window.after_idle(lambda: progress_var.set(100))
             install_window.after_idle(lambda: status_var.set("Установка завершена"))
-            log("✅ Все библиотеки установлены. Закрытие окна...")
-            install_window.after(2000, install_window.destroy)
+            log("✅ Все библиотеки установлены. Нажмите «Закрыть», чтобы продолжить.")
+            install_window.after_idle(lambda: install_btn.config(
+                state=tk.NORMAL, text="Закрыть", command=install_window.destroy))
+            install_window.after_idle(lambda: install_window.protocol(
+                "WM_DELETE_WINDOW", install_window.destroy))
         
         threading.Thread(target=install_thread, daemon=True).start()
     
@@ -706,7 +721,7 @@ class SkyOS:
         self.root = None
         self.APP_NAME = "SkyOS"
         self.DEVELOPER = "SkyTechnology"
-        self.VERSION = "1.0.1.6"
+        self.VERSION = "1.0.1.7"
         self.HOME_DIR = str(Path.home())
         self.SKYOS_ROOT = os.path.join(self.HOME_DIR, "SkyOS_User")
 
@@ -4280,7 +4295,7 @@ class TerminalApp(AppWindow):
         self.input_entry.focus_set()
 
     def print_banner(self):
-        banner = """SkyOS Developer Terminal v3.0 (SkyOS 1.0.1.6) Добро пожаловать! Введите 'help' для списка команд."""
+        banner = """SkyOS Developer Terminal v3.0 (SkyOS 1.0.1.7) Добро пожаловать! Введите 'help' для списка команд."""
         self.print_output(banner, color="#00ff00")
 
     def print_output(self, text, color=None):

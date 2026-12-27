@@ -676,7 +676,7 @@ class SkyOS:
         self.root = None
         self.APP_NAME = "SkyOS"
         self.DEVELOPER = "SkyTechnology"
-        self.VERSION = "1.0.0.7"
+        self.VERSION = "1.0.0.8"
         self.HOME_DIR = str(Path.home())
         self.SKYOS_ROOT = os.path.join(self.HOME_DIR, "SkyOS_User")
 
@@ -2063,6 +2063,10 @@ class SkyOS:
         self.lang_btn.pack(side=tk.RIGHT, padx=4, pady=5)
         self.notifications = []
         self.notif_file = os.path.join(self.SKYOS_ROOT, ".web_notifications.json")
+        self.clip_history = []
+        self.root.after(1500, self._poll_clipboard)
+        self.clip_btn = tk.Button(self.taskbar, text="📋", bg=self.COLORS["button_bg"], fg=self.COLORS["button_fg"], relief=tk.FLAT, command=self.show_clip_history)
+        self.clip_btn.pack(side=tk.RIGHT, padx=2, pady=5)
         self.shot_btn = tk.Button(self.taskbar, text="📸", bg=self.COLORS["button_bg"], fg=self.COLORS["button_fg"], relief=tk.FLAT, command=self.take_quick_shot)
         self.shot_btn.pack(side=tk.RIGHT, padx=2, pady=5)
         self.notif_btn = tk.Button(self.taskbar, text="🔔", bg=self.COLORS["button_bg"], fg=self.COLORS["button_fg"], relief=tk.FLAT, command=self.show_notif_center)
@@ -2137,6 +2141,7 @@ class SkyOS:
             ("⏰ Часы", self.open_clock),
             ("📷 Камера", self.open_camera),
             ("🎙️ Диктофон", self.open_recorder),
+            ("🎥 Запись экрана", self.toggle_screen_record),
             ("🗑️ Корзина", self.open_trash_manager),
             ("📅 Календарь", self.open_calendar),
             ("🎨 Простой Paint", self.open_paint),
@@ -2151,6 +2156,46 @@ class SkyOS:
                             command=lambda c=cmd: [self.toggle_start_menu(), c()])
             btn.pack(fill=tk.X, padx=5, pady=2)
         self.start_menu_visible = True
+
+    def _poll_clipboard(self):
+        try:
+            t = self.root.clipboard_get().strip()
+            if t and (not self.clip_history or self.clip_history[0] != t):
+                self.clip_history.insert(0, t)
+                self.clip_history = self.clip_history[:15]
+        except Exception:
+            pass
+        self.root.after(1500, self._poll_clipboard)
+
+    def show_clip_history(self):
+        w = tk.Toplevel(self.root); w.title("История буфера обмена"); w.geometry("360x320"); w.configure(bg=self.COLORS["bg"]); w.attributes("-topmost", True)
+        lb = tk.Listbox(w, bg=self.COLORS["entry_bg"], fg=self.COLORS["fg"]); lb.pack(fill=tk.BOTH, expand=True, padx=8, pady=8)
+        for item in self.clip_history: lb.insert(tk.END, item[:70].replace("\n", " "))
+        def copy_sel(e=None):
+            if lb.curselection():
+                val = self.clip_history[lb.curselection()[0]]
+                self.root.clipboard_clear(); self.root.clipboard_append(val)
+                if os.name != "nt": subprocess.Popen(["xclip", "-selection", "clipboard"], stdin=subprocess.PIPE).communicate(val.encode())
+                self.notify("Скопировано", val[:40], "Буфер"); w.destroy()
+        lb.bind("<Double-Button-1>", copy_sel)
+        tk.Button(w, text="Скопировать выбранное", command=copy_sel, bg=self.COLORS["button_bg"], fg=self.COLORS["button_fg"]).pack(pady=5)
+
+    def toggle_screen_record(self):
+        if os.name == "nt":
+            messagebox.showinfo("Запись экрана", "Доступно в Linux-версии SkyOS"); return
+        if getattr(self, "_rec_proc", None) and self._rec_proc.poll() is None:
+            self._rec_proc.terminate()
+            self._rec_proc = None
+            self.refresh_desktop_icons()
+            self.notify("Запись завершена", "Видео сохранено на рабочий стол", "Экран")
+        else:
+            if not shutil.which("ffmpeg"):
+                os.system("sudo apt-get update && sudo apt-get install -y ffmpeg >/dev/null 2>&1 &")
+                messagebox.showinfo("Установка", "Устанавливается ffmpeg (подождите 15 сек и нажмите снова)"); return
+            out = os.path.join(self.DESKTOP_DIR, f"rec_{datetime.now().strftime('%H%M%S')}.mp4")
+            sz = f"{self.root.winfo_width()}x{self.root.winfo_height()}"
+            self._rec_proc = subprocess.Popen(["ffmpeg", "-y", "-video_size", sz, "-framerate", "20", "-f", "x11grab", "-i", ":0.0", out], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.notify("Запись экрана идёт", "Нажмите '🎥 Запись экрана' снова для остановки", "Экран")
 
     def take_quick_shot(self):
         fn = os.path.join(self.DESKTOP_DIR, f"shot_{datetime.now().strftime('%H%M%S')}.png")
@@ -4252,7 +4297,12 @@ class TerminalApp(AppWindow):
         elif command == "alias":
             self.handle_alias(args)
         else:
-            self.print_output(f"Команда '{command}' не найдена. Введите 'help'.", color="#ff5555")
+            try:
+                res = subprocess.run(cmd, shell=True, capture_output=True, text=True, cwd=self.current_dir, timeout=60)
+                if res.stdout: self.print_output(res.stdout.rstrip())
+                if res.stderr: self.print_output(res.stderr.rstrip(), color="#ffaa55")
+            except Exception as ex:
+                self.print_output(f"Ошибка: {ex}", color="#ff5555")
 
     def show_help(self):
         help_text = """Доступные команды:
@@ -5785,6 +5835,7 @@ class BrowserApp:
         go_btn = QPushButton("Перейти")
         new_tab_btn = QPushButton("+")
         downloads_btn = QPushButton("📥")
+        ext_btn = QPushButton("🦊 Firefox")
 
         nav.addWidget(back_btn)
         nav.addWidget(forward_btn)
@@ -5793,6 +5844,7 @@ class BrowserApp:
         nav.addWidget(go_btn)
         nav.addWidget(new_tab_btn)
         nav.addWidget(downloads_btn)
+        nav.addWidget(ext_btn)
         layout.addLayout(nav)
 
         tabs = QTabWidget()
@@ -5853,6 +5905,22 @@ class BrowserApp:
                 status_label.setText(f"Ошибка: {e}")
 
         downloads_btn.clicked.connect(open_download_manager)
+        def open_in_firefox():
+            u = current_browser().url().toString() if current_browser() else "https://google.com"
+            if os.name == "nt":
+                os.system(f'start "" "{u}"'); return
+            def _run_ff():
+                if not shutil.which("firefox") and not shutil.which("firefox-esr"):
+                    status_label.setText("⏳ Установка Firefox ESR (1 раз)...")
+                    os.system("sudo apt-get update && sudo apt-get install -y firefox-esr >/dev/null 2>&1")
+                ff = shutil.which("firefox-esr") or shutil.which("firefox")
+                if ff:
+                    status_label.setText("🦊 Открыто в Firefox")
+                    subprocess.Popen([ff, u])
+                else:
+                    status_label.setText("❌ Не удалось поставить Firefox")
+            threading.Thread(target=_run_ff, daemon=True).start()
+        ext_btn.clicked.connect(open_in_firefox)
 
         # Работа с вкладками
         class LiteWebPage(QWebEnginePage):

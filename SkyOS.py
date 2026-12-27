@@ -807,6 +807,8 @@ class SkyOS:
             json.dump(list(self.exclusions), f, indent=4)
 
     def init_filesystem(self):
+        if os.path.islink(self.SKYOS_ROOT) and not os.path.exists(self.SKYOS_ROOT):
+            os.unlink(self.SKYOS_ROOT)
         for d in self.COMMON_DIRS:
             os.makedirs(d, exist_ok=True)
 

@@ -3254,6 +3254,12 @@ class ExeLauncherApp(AppWindow):
 
     def get_environment(self, profile_dir):
         env = os.environ.copy()
+        if os.name != "nt":
+            env["WINEDEBUG"] = "-all"
+            env["MESA_GL_VERSION_OVERRIDE"] = "3.3"
+            env["MESA_GLSL_VERSION_OVERRIDE"] = "330"
+            env["WINEPREFIX"] = os.path.expanduser("~/.wine")
+            return env
         env["USERPROFILE"] = profile_dir
         env["APPDATA"] = os.path.join(profile_dir, "AppData", "Roaming")
         env["LOCALAPPDATA"] = os.path.join(profile_dir, "AppData", "Local")

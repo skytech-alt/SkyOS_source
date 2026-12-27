@@ -3295,7 +3295,7 @@ class ExeLauncherApp(AppWindow):
             proc = subprocess.Popen(
                 cmd,
                 env=env,
-                cwd=profile_dir,
+                cwd=(os.path.dirname(exe_path) or profile_dir) if os.name != "nt" else profile_dir,
                 shell=(os.name == "nt"),
                 creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
             )
@@ -7394,8 +7394,8 @@ class SettingsApp(AppWindow):
             os.system(f"sudo cp -n /etc/NetworkManager/system-connections/* '{wifi_bak}/' 2>/dev/null || true")
             os.system(f"sudo cp -n '{wifi_bak}/'* /etc/NetworkManager/system-connections/ 2>/dev/null && sudo chmod 600 /etc/NetworkManager/system-connections/* 2>/dev/null && sudo nmcli connection reload 2>/dev/null || true")
         self.parent.load_settings()
-        self.parent.apply_theme()
-        self.parent.set_wallpaper()
+        self.parent.desktop_canvas.configure(bg=self.parent.COLORS["desktop_bg"])
+        self.parent.set_wallpaper(self.parent.DEFAULT_WALLPAPER)
         self.parent.refresh_desktop_icons()
         messagebox.showinfo("Готово", f"Хранилище, обои, браузер и Wi-Fi синхронизированы:\n{p}")
     def save_comp(self):

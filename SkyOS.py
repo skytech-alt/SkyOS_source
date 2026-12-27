@@ -676,7 +676,7 @@ class SkyOS:
         self.root = None
         self.APP_NAME = "SkyOS"
         self.DEVELOPER = "SkyTechnology"
-        self.VERSION = "1.0.0.8"
+        self.VERSION = "1.0.0.9"
         self.HOME_DIR = str(Path.home())
         self.SKYOS_ROOT = os.path.join(self.HOME_DIR, "SkyOS_User")
 
@@ -1096,7 +1096,8 @@ class SkyOS:
         self.root.bind_all("<Alt-Home>", self.hotkey_go_home)
         
         # Функциональные клавиши (только необходимые)
-        self.root.bind_all("<F11>", self.window_manager.toggle_fullscreen)  # Полноэкранный режим
+        self.root.bind_all("<F11>", self.window_manager.toggle_fullscreen)
+        self.root.bind_all("<Control-space>", lambda e: self.open_spotlight())  # Полноэкранный режим
         
         # Win-комбинации УДАЛЕНЫ – они вызывали проблемы
         
@@ -2053,6 +2054,7 @@ class SkyOS:
                                       fg=self.COLORS["button_fg"], relief=tk.FLAT, 
                                       command=self.toggle_start_menu)
         self.start_button.pack(side=tk.LEFT, padx=5, pady=5)
+        tk.Button(self.taskbar, text="🔍 Поиск", bg=self.COLORS["button_bg"], fg=self.COLORS["button_fg"], relief=tk.FLAT, command=self.open_spotlight).pack(side=tk.LEFT, padx=3, pady=5)
         self.clock_label = tk.Label(self.taskbar, bg=self.COLORS["taskbar_bg"], 
                                      fg=self.COLORS["taskbar_fg"], font=("Arial", 12))
         self.clock_label.pack(side=tk.RIGHT, padx=8)
@@ -2089,6 +2091,33 @@ class SkyOS:
             subprocess.Popen(["setxkbmap", "-layout", "us,ru", "-option", "grp:alt_shift_toggle,grp:ctrl_shift_toggle"])
         self.window_bar = tk.Frame(self.taskbar, bg=self.COLORS["taskbar_bg"])
         self.window_bar.pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+    def open_spotlight(self):
+        w = tk.Toplevel(self.root); w.overrideredirect(True); w.attributes("-topmost", True); w.configure(bg="#111827", bd=2, relief=tk.RIDGE)
+        w.geometry(f"460x290+{(self.root.winfo_width()-460)//2}+110")
+        ent = tk.Entry(w, font=("Arial", 13), bg="#1f2937", fg="#f8fafc", insertbackground="white", relief=tk.FLAT)
+        ent.pack(fill=tk.X, padx=12, pady=12); ent.focus_force()
+        lb = tk.Listbox(w, font=("Arial", 10), bg="#111827", fg="#e2e8f0", bd=0, highlightthickness=0)
+        lb.pack(fill=tk.BOTH, expand=True, padx=12, pady=(0, 10))
+        apps = [("📁 Файловый менеджер", self.open_file_manager), ("🌐 Веб-браузер", self.open_browser), ("🖥️ Терминал", self.open_terminal), ("🛒 Магазин", self.open_app_store), ("🚀 Запуск .exe", self.open_exe_launcher), ("🎬 Медиаплеер", self.open_media_player), ("📝 Редактор", self.open_editor), ("⚙️ Настройки", self.open_settings), ("🎥 Запись экрана", self.toggle_screen_record), ("🌤️ Погода", self.open_weather), ("📊 Монитор", self.open_system_monitor), ("🔒 VPN", self.open_vpn)]
+        acts = []
+        def upd(e=None):
+            q = ent.get().strip().lower(); lb.delete(0, tk.END); acts.clear()
+            for n, fn in apps:
+                if not q or q in n.lower(): lb.insert(tk.END, n); acts.append(fn)
+            if q:
+                for rd, _, fs in os.walk(self.SKYOS_ROOT):
+                    for f in fs:
+                        if q in f.lower():
+                            fp = os.path.join(rd, f); lb.insert(tk.END, f"📄 {f}"); acts.append(lambda p=fp: self.file_association_manager.open_file(p))
+                            if len(acts) > 12: break
+                    if len(acts) > 12: break
+                lb.insert(tk.END, f"🔎 Найти в сети: {ent.get().strip()}"); acts.append(lambda s=ent.get().strip(): webbrowser.open(f"https://sky-search-lac.vercel.app/?q={urllib.parse.quote(s)}"))
+            if acts: lb.selection_set(0)
+        def go(e=None):
+            if lb.curselection() and acts: fn = acts[lb.curselection()[0]]; w.destroy(); fn()
+        ent.bind("<KeyRelease>", upd); ent.bind("<Return>", go); ent.bind("<Escape>", lambda e: w.destroy()); lb.bind("<Double-Button-1>", go)
+        w.bind("<FocusOut>", lambda e: w.after(150, lambda: w.destroy() if w.winfo_exists() and not w.focus_get() else None)); upd()
 
     def toggle_start_menu(self):
         if hasattr(self, 'start_menu') and self.start_menu_visible:
@@ -2498,7 +2527,9 @@ class SkyOS:
             if not lb.curselection(): return
             dev = lb.get(lb.curselection()[0]).split()[0]
             if messagebox.askyesno("Подтверждение", f"Записать SkyOS на {dev}? Все данные на {dev} удалятся!", parent=w):
-                os.system(f"xterm -e 'sudo dd if=/dev/sr0 of={dev} bs=4M status=progress && sync' || sudo dd if=/dev/sr0 of={dev} bs=4M &")
+                src = subprocess.getoutput("findmnt -no SOURCE /run/live/medium | sed 's/[0-9]*$//'").strip() or "/dev/sr0"
+                cmd = f"sudo dd if={src} of={dev} bs=4M status=progress && sync && (echo -e 'n\\np\\n3\\n\\n\\nw' | sudo fdisk {dev}; sudo partprobe {dev}; sudo mkfs.ext4 -F -L persistence {dev}3; sudo mkdir -p /tmp/pm; sudo mount {dev}3 /tmp/pm; echo '/ union' | sudo tee /tmp/pm/persistence.conf; sudo umount /tmp/pm)"
+                os.system(f"xterm -e '{cmd}' || bash -c '{cmd}' &")
                 messagebox.showinfo("Установка", f"Запись образа на {dev} запущена в фоне!", parent=w); w.destroy()
         tk.Button(w, text="🚀 Установить на выбранный диск", command=do_inst, bg=self.COLORS["button_bg"], fg=self.COLORS["button_fg"]).pack(pady=10)
     def open_settings(self):
@@ -5835,7 +5866,7 @@ class BrowserApp:
         go_btn = QPushButton("Перейти")
         new_tab_btn = QPushButton("+")
         downloads_btn = QPushButton("📥")
-        ext_btn = QPushButton("🦊 Firefox")
+        ext_btn = QPushButton("🔑 OAuth")
 
         nav.addWidget(back_btn)
         nav.addWidget(forward_btn)
@@ -5905,22 +5936,45 @@ class BrowserApp:
                 status_label.setText(f"Ошибка: {e}")
 
         downloads_btn.clicked.connect(open_download_manager)
-        def open_in_firefox():
-            u = current_browser().url().toString() if current_browser() else "https://google.com"
+        def launch_oauth_bridge(oauth_url):
             if os.name == "nt":
-                os.system(f'start "" "{u}"'); return
-            def _run_ff():
+                os.system(f'start "" "{oauth_url}"'); return
+            def _worker():
                 if not shutil.which("firefox") and not shutil.which("firefox-esr"):
-                    status_label.setText("⏳ Установка Firefox ESR (1 раз)...")
-                    os.system("sudo apt-get update && sudo apt-get install -y firefox-esr >/dev/null 2>&1")
+                    status_label.setText("⏳ Установка Firefox + lz4...")
+                    os.system("sudo apt-get update && sudo apt-get install -y firefox-esr python3-lz4 >/dev/null 2>&1")
                 ff = shutil.which("firefox-esr") or shutil.which("firefox")
-                if ff:
-                    status_label.setText("🦊 Открыто в Firefox")
-                    subprocess.Popen([ff, u])
+                if not ff:
+                    status_label.setText("❌ Ошибка установки Firefox"); return
+                status_label.setText("🔑 Авторизация в Firefox...")
+                prof = os.path.join(skyos_root, ".ff_oauth_profile")
+                os.makedirs(prof, exist_ok=True)
+                open(os.path.join(prof, "user.js"), "w").write('user_pref("browser.sessionstore.interval", 500);\n')
+                p = subprocess.Popen([ff, "--no-remote", "--profile", prof, oauth_url])
+                skip = ("https://google.com", "oauth", "https://live.com", "https://github.com", "id.yandex.ru", "https://vk.com", "mozilla", "firefox", "detectportal")
+                cb = None
+                while p.poll() is None:
+                    time.sleep(0.6)
+                    for rd, _, fs in os.walk(prof):
+                        for fn in fs:
+                            if fn.endswith((".jsonlz4", ".baklz4")):
+                                try:
+                                    raw = open(os.path.join(rd, fn), "rb").read()
+                                    txt = __import__("lz4.block").block.decompress(raw[12:]).decode("utf-8", "ignore") if raw[:8] == b"mozLz40\0" else raw.decode("utf-8", "ignore")
+                                    for u in reversed(re.findall(r'https?://[^"\\]+', txt)):
+                                        if not any(s in u for s in skip):
+                                            cb = u; break
+                                except Exception: pass
+                        if cb: break
+                    if cb: p.terminate(); break
+                if cb:
+                    status_label.setText("✅ Вход выполнен! Возврат в SkyOS...")
+                    from PySide6.QtCore import QTimer
+                    QTimer.singleShot(0, lambda u=cb: current_browser() and current_browser().setUrl(QUrl(u)))
                 else:
-                    status_label.setText("❌ Не удалось поставить Firefox")
-            threading.Thread(target=_run_ff, daemon=True).start()
-        ext_btn.clicked.connect(open_in_firefox)
+                    status_label.setText("Готов")
+            threading.Thread(target=_worker, daemon=True).start()
+        ext_btn.clicked.connect(lambda: launch_oauth_bridge(current_browser().url().toString() if current_browser() else "https://google.com"))
 
         # Работа с вкладками
         class LiteWebPage(QWebEnginePage):
@@ -5945,7 +5999,11 @@ class BrowserApp:
             index = tabs.addTab(browser, "Новая вкладка")
             tabs.setCurrentIndex(index)
 
-            browser.urlChanged.connect(lambda qurl: url_entry.setText(qurl.toString()))
+            def _on_url(qurl):
+                u = qurl.toString(); url_entry.setText(u)
+                if "https://google.com" in u or "/o/oauth2" in u:
+                    browser.back(); launch_oauth_bridge(u)
+            browser.urlChanged.connect(_on_url)
             browser.titleChanged.connect(lambda title: tabs.setTabText(index, title))
             return browser
 

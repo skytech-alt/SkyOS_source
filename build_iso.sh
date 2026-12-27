@@ -11,10 +11,9 @@ mkdir -p /root/skyos_iso_build && cd /root/skyos_iso_build
 H_DEB="mirror.yandex.ru"
 MIRROR="http://$H_DEB/debian/"
 
-apt-get install -y python3-pil
+apt-get update && apt-get install -y python3-pil
 
 if [ ! -d "cache" ]; then
-    apt-get update
     apt-get install -y live-build squashfs-tools xorriso isolinux syslinux-common python3-pil
 else
     echo "♻️ Используем локальный кэш пакетов..."
@@ -69,6 +68,8 @@ rfkill
 bluez
 pulseaudio
 pulseaudio-module-bluetooth
+alsa-utils
+sound-theme-freedesktop
 python3
 python3-tk
 python3-pil
@@ -78,6 +79,9 @@ python3-requests
 python3-vlc
 python3-pip
 vlc
+vlc-plugin-base
+libavcodec-extra
+libmad0
 wine
 wine64
 wmctrl
@@ -103,7 +107,6 @@ cat << 'USERS' > config/includes.chroot/opt/skyos/users.json
 {"SkyMonder": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4"}
 USERS
 
-# Подготовка logo.png для меню загрузки (640x480 RGB без альфа-канала) и для Plymouth (watermark.png)
 python3 - << 'PYIMG'
 import os
 from PIL import Image, ImageDraw
@@ -111,11 +114,9 @@ from PIL import Image, ImageDraw
 if os.path.exists("/root/logo.png"):
     print("🎨 Найден /root/logo.png — адаптируем для меню загрузки и Plymouth...")
     src = Image.open("/root/logo.png").convert("RGB")
-    # 1. Фон 640x480 для ISOLINUX и GRUB (без альфа-канала, чтобы BIOS-загрузчик не ругался)
     boot_bg = src.resize((640, 480), Image.Resampling.LANCZOS)
     boot_bg.save("config/bootloaders/isolinux/splash.png", "PNG")
     boot_bg.save("config/bootloaders/grub-pc/splash.png", "PNG")
-    # 2. Логотип по центру для Plymouth boot splash (аккуратный размер 256x256)
     wm = src.resize((256, 256), Image.Resampling.LANCZOS)
     wm.save("config/includes.chroot/usr/share/plymouth/themes/spinner/watermark.png", "PNG")
     wm.save("config/includes.chroot/opt/skyos/logo.png", "PNG")
@@ -181,6 +182,7 @@ echo "SkyOS 1.0.0.6" > /etc/issue
 sed -i 's/PRETTY_NAME=.*/PRETTY_NAME="SkyOS 1.0.0.6 (SkyTechnology)"/' /etc/os-release || true
 systemctl enable NetworkManager || true
 systemctl enable bluetooth || true
+dpkg --add-architecture i386 && apt-get update && apt-get install -y wine32 || true
 if [ -f /opt/skyos/logo.png ]; then
     find /usr/share/desktop-base /usr/share/plymouth -type f -name "*logo*.png" -exec cp /opt/skyos/logo.png {} \; 2>/dev/null || true
     cp /opt/skyos/logo.png /usr/share/plymouth/themes/spinner/watermark.png 2>/dev/null || true
@@ -221,6 +223,9 @@ cat << 'AUTO' > config/includes.chroot/etc/xdg/openbox/autostart
 xset s off &
 xset -dpms &
 rfkill unblock all &
+pulseaudio --start &
+amixer sset Master unmute >/dev/null 2>&1 || true
+amixer sset Master 85% >/dev/null 2>&1 || true
 xsetroot -cursor_name left_ptr &
 setxkbmap -layout us,ru -option grp:alt_shift_toggle,grp:ctrl_shift_toggle &
 sleep 2

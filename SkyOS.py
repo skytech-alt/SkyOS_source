@@ -5,9 +5,9 @@ os.environ["QT_QPA_PLATFORM"] = "xcb"
 # -*- coding: utf-8 -*-
 
 """
-SkyOS 1.0.1.3 – Абсолютно лучшая ОС на Python
+SkyOS 1.0.1.4 – Абсолютно лучшая ОС на Python
 Разработчик: SkyTechnology
-Версия: 1.0.1.3 (полная, профессиональная)
+Версия: 1.0.1.4 (полная, профессиональная)
 """
 
 import tkinter as tk
@@ -142,10 +142,11 @@ def check_and_install_packages(parent_window):
                 
                 try:
                     # Запускаем pip install
-                    result = subprocess.run(
-                        [sys.executable, "-m", "pip", "install", "--break-system-packages", pip_name] if os.name != "nt" else [sys.executable, "-m", "pip", "install", pip_name],
-                        capture_output=True, text=True, timeout=120
-                    )
+                    pip_cmd = [sys.executable, "-m", "pip", "install", "-i", "https://skyos-pypi-mirror.onrender.com/simple/", "--trusted-host", "skyos-pypi-mirror.onrender.com", "--timeout", "15"]
+                    if os.name != "nt":
+                        pip_cmd.append("--break-system-packages")
+                    pip_cmd.append(pip_name)
+                    result = subprocess.run(pip_cmd, capture_output=True, text=True, timeout=35)
                     if result.returncode == 0:
                         log(f"✅ {pip_name} установлен успешно")
                     else:
@@ -678,7 +679,7 @@ class SkyOS:
         self.root = None
         self.APP_NAME = "SkyOS"
         self.DEVELOPER = "SkyTechnology"
-        self.VERSION = "1.0.1.3"
+        self.VERSION = "1.0.1.4"
         self.HOME_DIR = str(Path.home())
         self.SKYOS_ROOT = os.path.join(self.HOME_DIR, "SkyOS_User")
 
@@ -4252,7 +4253,7 @@ class TerminalApp(AppWindow):
         self.input_entry.focus_set()
 
     def print_banner(self):
-        banner = """SkyOS Developer Terminal v3.0 (SkyOS 1.0.1.3) Добро пожаловать! Введите 'help' для списка команд."""
+        banner = """SkyOS Developer Terminal v3.0 (SkyOS 1.0.1.4) Добро пожаловать! Введите 'help' для списка команд."""
         self.print_output(banner, color="#00ff00")
 
     def print_output(self, text, color=None):
@@ -4696,7 +4697,7 @@ class TerminalApp(AppWindow):
             package = pip_args[0]
             self.print_output(f"Установка {package}...", color="#ffff55")
             try:
-                res = subprocess.run((python_cmd + ["-m", "pip", "install", "--break-system-packages"] + pip_args) if os.name != "nt" else (python_cmd + ["-m", "pip", "install"] + pip_args), capture_output=True, text=True)
+                res = subprocess.run((python_cmd + ["-m", "pip", "install", "-i", "https://skyos-pypi-mirror.onrender.com/simple/", "--trusted-host", "skyos-pypi-mirror.onrender.com", "--break-system-packages"] + pip_args) if os.name != "nt" else (python_cmd + ["-m", "pip", "install", "-i", "https://skyos-pypi-mirror.onrender.com/simple/", "--trusted-host", "skyos-pypi-mirror.onrender.com"] + pip_args), capture_output=True, text=True)
                 if res.returncode == 0:
                     self.print_output(f"Пакет {package} успешно установлен.", color="#55ff55")
                 else:

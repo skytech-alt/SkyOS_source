@@ -5,9 +5,9 @@ os.environ["QT_QPA_PLATFORM"] = "xcb"
 # -*- coding: utf-8 -*-
 
 """
-SkyOS 1.0.0.0 – Абсолютно лучшая ОС на Python
+SkyOS 1.0.1.2 – Абсолютно лучшая ОС на Python
 Разработчик: SkyTechnology
-Версия: 1.0.0.0 (полная, профессиональная)
+Версия: 1.0.1.2 (полная, профессиональная)
 """
 
 import tkinter as tk
@@ -676,7 +676,7 @@ class SkyOS:
         self.root = None
         self.APP_NAME = "SkyOS"
         self.DEVELOPER = "SkyTechnology"
-        self.VERSION = "1.0.0.9"
+        self.VERSION = "1.0.1.2"
         self.HOME_DIR = str(Path.home())
         self.SKYOS_ROOT = os.path.join(self.HOME_DIR, "SkyOS_User")
 
@@ -1674,6 +1674,8 @@ class SkyOS:
             ic.destroy()
         self.desktop_icons.clear()
         self.create_desktop_icons()
+        self.create_hud_widget()
+        self.load_sticky_notes()
 
     def create_desktop(self):
         self.desktop_canvas = tk.Canvas(self.root, highlightthickness=0, bg=self.COLORS["desktop_bg"])
@@ -1794,6 +1796,7 @@ class SkyOS:
         m.add_command(label="Создать папку...", command=self.create_folder_on_desktop)
         m.add_command(label="Создать файл...", command=self.create_file_on_desktop)
         m.add_command(label="Создать ярлык...", command=self.create_shortcut_dialog)
+        m.add_command(label="📌 Добавить стикер-заметку", command=self.add_sticky_note)
         m.add_separator()
         m.add_command(label="Вставить", command=self.paste_files, state=tk.NORMAL if self.clipboard else tk.DISABLED)
         m.add_separator()
@@ -2069,6 +2072,8 @@ class SkyOS:
         self.root.after(1500, self._poll_clipboard)
         self.clip_btn = tk.Button(self.taskbar, text="📋", bg=self.COLORS["button_bg"], fg=self.COLORS["button_fg"], relief=tk.FLAT, command=self.show_clip_history)
         self.clip_btn.pack(side=tk.RIGHT, padx=2, pady=5)
+        self.theme_btn = tk.Button(self.taskbar, text="🌙", bg=self.COLORS["button_bg"], fg=self.COLORS["button_fg"], relief=tk.FLAT, command=self.quick_toggle_theme)
+        self.theme_btn.pack(side=tk.RIGHT, padx=2, pady=5)
         self.shot_btn = tk.Button(self.taskbar, text="📸", bg=self.COLORS["button_bg"], fg=self.COLORS["button_fg"], relief=tk.FLAT, command=self.take_quick_shot)
         self.shot_btn.pack(side=tk.RIGHT, padx=2, pady=5)
         self.notif_btn = tk.Button(self.taskbar, text="🔔", bg=self.COLORS["button_bg"], fg=self.COLORS["button_fg"], relief=tk.FLAT, command=self.show_notif_center)
@@ -2118,6 +2123,87 @@ class SkyOS:
             if lb.curselection() and acts: fn = acts[lb.curselection()[0]]; w.destroy(); fn()
         ent.bind("<KeyRelease>", upd); ent.bind("<Return>", go); ent.bind("<Escape>", lambda e: w.destroy()); lb.bind("<Double-Button-1>", go)
         w.bind("<FocusOut>", lambda e: w.after(150, lambda: w.destroy() if w.winfo_exists() and not w.focus_get() else None)); upd()
+
+    def create_hud_widget(self):
+        self.hud = tk.Frame(self.desktop_canvas, bg="#111827", bd=1, relief=tk.RIDGE)
+        self.hud.place(relx=0.985, y=18, anchor="ne")
+        tk.Label(self.hud, text=f"⚡ {self.APP_NAME} {self.VERSION}", font=("Arial", 9, "bold"), bg="#111827", fg="#38bdf8").pack(anchor="w", padx=10, pady=(6, 2))
+        self.hud_lbl = tk.Label(self.hud, text="CPU: --% | RAM: --%", font=("Consolas", 9), bg="#111827", fg="#e2e8f0", justify=tk.LEFT)
+        self.hud_lbl.pack(anchor="w", padx=10, pady=(0, 6))
+        self._upd_hud()
+
+    def _upd_hud(self):
+        if getattr(self, "hud_lbl", None) and self.hud_lbl.winfo_exists():
+            if psutil:
+                cpu = psutil.cpu_percent(interval=None)
+                mem = psutil.virtual_memory().percent
+                self.hud_lbl.config(text=f"CPU: {cpu:4.1f}%  |  RAM: {mem:4.1f}%")
+            self.root.after(2000, self._upd_hud)
+
+    def quick_toggle_theme(self):
+        self.CURRENT_THEME = "light" if self.CURRENT_THEME == "dark" else "dark"
+        self.COLORS.update(self.LIGHT_THEME if self.CURRENT_THEME == "light" else self.DARK_THEME)
+        self.theme_btn.config(text="☀️" if self.CURRENT_THEME == "light" else "🌙")
+        self.desktop_canvas.configure(bg=self.COLORS["desktop_bg"])
+        self.taskbar.configure(bg=self.COLORS["taskbar_bg"])
+        self.window_bar.configure(bg=self.COLORS["taskbar_bg"])
+        self.clock_label.configure(bg=self.COLORS["taskbar_bg"], fg=self.COLORS["taskbar_fg"])
+        self.save_settings()
+
+    def load_sticky_notes(self):
+        self.notes_file = os.path.join(self.SKYOS_ROOT, "sticky_notes.json")
+        self.sticky_widgets = []
+        if os.path.exists(self.notes_file):
+            try:
+                for n in json.load(open(self.notes_file, encoding="utf-8")):
+                    self._spawn_note(n.get("text", ""), n.get("x", 320), n.get("y", 80))
+            except Exception: pass
+
+    def save_sticky_notes(self):
+        data = []
+        for fr, txt in getattr(self, "sticky_widgets", []):
+            if fr.winfo_exists():
+                data.append({"text": txt.get("1.0", "end-1c"), "x": fr.winfo_x(), "y": fr.winfo_y()})
+        try: json.dump(data, open(self.notes_file, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+        except Exception: pass
+
+    def add_sticky_note(self):
+        self._spawn_note("Новая заметка...", 340, 100)
+        self.save_sticky_notes()
+
+    def _spawn_note(self, text, x, y):
+        fr = tk.Frame(self.desktop_canvas, bg="#fef08a", bd=1, relief=tk.RAISED)
+        fr.place(x=x, y=y, width=190, height=160)
+        hdr = tk.Frame(fr, bg="#eab308", height=20); hdr.pack(fill=tk.X)
+        tk.Label(hdr, text="📌 Заметка", font=("Arial", 8, "bold"), bg="#eab308", fg="#1f2937").pack(side=tk.LEFT, padx=4)
+        txt = tk.Text(fr, bg="#fef08a", fg="#1f2937", font=("Segoe UI", 9), bd=0, wrap=tk.WORD)
+        txt.insert("1.0", text); txt.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
+        def _del():
+            fr.destroy(); self.save_sticky_notes()
+        tk.Button(hdr, text="✕", font=("Arial", 7, "bold"), bg="#eab308", fg="#7f1d1d", bd=0, command=_del).pack(side=tk.RIGHT, padx=2)
+        hdr.bind("<Button-1>", lambda e: setattr(fr, "_dx", e.x) or setattr(fr, "_dy", e.y))
+        hdr.bind("<B1-Motion>", lambda e: fr.place(x=fr.winfo_x()+e.x-fr._dx, y=fr.winfo_y()+e.y-fr._dy))
+        hdr.bind("<ButtonRelease-1>", lambda e: self.save_sticky_notes())
+        txt.bind("<KeyRelease>", lambda e: self.save_sticky_notes())
+        self.sticky_widgets.append((fr, txt))
+
+    def open_pass_gen(self):
+        import secrets, string
+        w = tk.Toplevel(self.root); w.title("Генератор паролей и SHA-256"); w.geometry("420x250"); w.configure(bg=self.COLORS["bg"]); w.attributes("-topmost", True)
+        res_var = tk.StringVar()
+        ent = tk.Entry(w, textvariable=res_var, font=("Consolas", 12), bg=self.COLORS["entry_bg"], fg="#38bdf8", justify="center")
+        ent.pack(fill=tk.X, padx=15, pady=15)
+        def gen():
+            alphabet = string.ascii_letters + string.digits + "!@#$%^&*"
+            res_var.set("".join(secrets.choice(alphabet) for _ in range(16)))
+        def copy_p():
+            self.root.clipboard_clear(); self.root.clipboard_append(res_var.get())
+            if os.name != "nt": subprocess.Popen(["xclip", "-selection", "clipboard"], stdin=subprocess.PIPE).communicate(res_var.get().encode())
+            self.notify("Скопировано", "Пароль в буфере обмена", "Безопасность")
+        bf = ttk.Frame(w); bf.pack(pady=5)
+        ttk.Button(bf, text="🎲 Сгенерировать (16 симв.)", command=gen).pack(side=tk.LEFT, padx=4)
+        ttk.Button(bf, text="📋 Копировать", command=copy_p).pack(side=tk.LEFT, padx=4)
+        gen()
 
     def toggle_start_menu(self):
         if hasattr(self, 'start_menu') and self.start_menu_visible:
@@ -2174,6 +2260,8 @@ class SkyOS:
             ("🗑️ Корзина", self.open_trash_manager),
             ("📅 Календарь", self.open_calendar),
             ("🎨 Простой Paint", self.open_paint),
+            ("📌 Новая заметка на стол", self.add_sticky_note),
+            ("🔐 Генератор паролей", self.open_pass_gen),
             ("💿 Установить SkyOS на диск", self.open_installer),
             ("⚙️ Настройки", self.open_settings),
             ("ℹ️ О программе", self.open_about),
@@ -2875,10 +2963,28 @@ class FileManagerApp(AppWindow):
         m.add_command(label="Переименовать", command=self.rename_file)
         if any(p.lower().endswith(".zip") for p in self.get_selected_paths()):
             m.add_command(label="📦 Извлечь сюда", command=self.extract_selected_zip)
+        m.add_command(label="🗜️ Упаковать в ZIP", command=self.pack_selected_zip)
         m.add_separator()
         m.add_command(label="Свойства", command=self.show_properties)
         m.post(e.x_root, e.y_root)
         return "break"
+
+    def pack_selected_zip(self):
+        paths = self.get_selected_paths()
+        if not paths: return
+        name = simpledialog.askstring("Архивация", "Имя архива (без .zip):", initialvalue=os.path.basename(paths[0]))
+        if not name: return
+        out_zip = os.path.join(self.current_dir, name + ".zip")
+        with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED) as zf:
+            for p in paths:
+                if os.path.isfile(p):
+                    zf.write(p, os.path.basename(p))
+                else:
+                    for rd, _, fs in os.walk(p):
+                        for f in fs:
+                            fp = os.path.join(rd, f)
+                            zf.write(fp, os.path.relpath(fp, os.path.dirname(p)))
+        self.refresh_list(); play_sound("success")
 
     def extract_selected_zip(self):
         for p in self.get_selected_paths():
@@ -4144,7 +4250,7 @@ class TerminalApp(AppWindow):
         self.input_entry.focus_set()
 
     def print_banner(self):
-        banner = """SkyOS Developer Terminal v2.0 Добро пожаловать! Введите 'help' для списка команд."""
+        banner = """SkyOS Developer Terminal v3.0 (SkyOS 1.0.1.2) Добро пожаловать! Введите 'help' для списка команд."""
         self.print_output(banner, color="#00ff00")
 
     def print_output(self, text, color=None):
@@ -5866,7 +5972,7 @@ class BrowserApp:
         go_btn = QPushButton("Перейти")
         new_tab_btn = QPushButton("+")
         downloads_btn = QPushButton("📥")
-        ext_btn = QPushButton("🔑 OAuth")
+        ext_btn = QPushButton("🦊 Firefox")
 
         nav.addWidget(back_btn)
         nav.addWidget(forward_btn)
@@ -5941,38 +6047,14 @@ class BrowserApp:
                 os.system(f'start "" "{oauth_url}"'); return
             def _worker():
                 if not shutil.which("firefox") and not shutil.which("firefox-esr"):
-                    status_label.setText("⏳ Установка Firefox + lz4...")
-                    os.system("sudo apt-get update && sudo apt-get install -y firefox-esr python3-lz4 >/dev/null 2>&1")
+                    status_label.setText("⏳ Установка Firefox (1 раз, ~20 сек)...")
+                    os.system("sudo apt-get update && sudo apt-get install -y firefox-esr >/dev/null 2>&1")
                 ff = shutil.which("firefox-esr") or shutil.which("firefox")
-                if not ff:
-                    status_label.setText("❌ Ошибка установки Firefox"); return
-                status_label.setText("🔑 Авторизация в Firefox...")
-                prof = os.path.join(skyos_root, ".ff_oauth_profile")
-                os.makedirs(prof, exist_ok=True)
-                open(os.path.join(prof, "user.js"), "w").write('user_pref("browser.sessionstore.interval", 500);\n')
-                p = subprocess.Popen([ff, "--no-remote", "--profile", prof, oauth_url])
-                skip = ("https://google.com", "oauth", "https://live.com", "https://github.com", "id.yandex.ru", "https://vk.com", "mozilla", "firefox", "detectportal")
-                cb = None
-                while p.poll() is None:
-                    time.sleep(0.6)
-                    for rd, _, fs in os.walk(prof):
-                        for fn in fs:
-                            if fn.endswith((".jsonlz4", ".baklz4")):
-                                try:
-                                    raw = open(os.path.join(rd, fn), "rb").read()
-                                    txt = __import__("lz4.block").block.decompress(raw[12:]).decode("utf-8", "ignore") if raw[:8] == b"mozLz40\0" else raw.decode("utf-8", "ignore")
-                                    for u in reversed(re.findall(r'https?://[^"\\]+', txt)):
-                                        if not any(s in u for s in skip):
-                                            cb = u; break
-                                except Exception: pass
-                        if cb: break
-                    if cb: p.terminate(); break
-                if cb:
-                    status_label.setText("✅ Вход выполнен! Возврат в SkyOS...")
-                    from PySide6.QtCore import QTimer
-                    QTimer.singleShot(0, lambda u=cb: current_browser() and current_browser().setUrl(QUrl(u)))
+                if ff:
+                    status_label.setText("🦊 Открыто в Firefox (Google / OAuth)")
+                    subprocess.Popen([ff, oauth_url])
                 else:
-                    status_label.setText("Готов")
+                    status_label.setText("❌ Не удалось установить Firefox")
             threading.Thread(target=_worker, daemon=True).start()
         ext_btn.clicked.connect(lambda: launch_oauth_bridge(current_browser().url().toString() if current_browser() else "https://google.com"))
 

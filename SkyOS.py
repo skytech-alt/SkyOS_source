@@ -5,9 +5,9 @@ os.environ["QT_QPA_PLATFORM"] = "xcb"
 # -*- coding: utf-8 -*-
 
 """
-SkyOS 1.0.1.8 – Абсолютно лучшая ОС на Python
+SkyOS 1.0.1.9 – Абсолютно лучшая ОС на Python
 Разработчик: SkyTechnology
-Версия: 1.0.1.8 (полная, профессиональная)
+Версия: 1.0.1.9 (полная, профессиональная)
 """
 
 import tkinter as tk
@@ -104,7 +104,6 @@ def has_internet_connection(hosts=None, timeout=5):
 
 def check_and_install_packages(parent_window):
     """Проверяет наличие Python-библиотек и устанавливает недостающие."""
-    # Постоянный лог-файл
     try:
         _home = os.path.expanduser("~")
         _skyos_dir = os.path.join(_home, "SkyOS_User")
@@ -125,8 +124,49 @@ def check_and_install_packages(parent_window):
         except Exception:
             pass
 
+    # Соответствие import-имени -> имени флага в globals
+    FLAG_MAP = {
+        "pyaudio": "PYAUDIO_AVAILABLE",
+        "cv2":     "CV2_AVAILABLE",
+        "PIL":     "PIL_AVAILABLE",
+        "PySide6": "QT_AVAILABLE",
+        "vlc":     "VLC_AVAILABLE",
+    }
+
+    def _refresh_optional():
+        """Перечитывает флаги доступности в globals и обновляет skyos instance."""
+        import importlib
+        importlib.invalidate_caches()
+        updated = []
+        failed_import = []
+        for import_name, _pip_name in REQUIRED_PACKAGES:
+            flag = FLAG_MAP.get(import_name)
+            try:
+                if import_name in sys.modules:
+                    importlib.reload(sys.modules[import_name])
+                __import__(import_name)
+                if flag:
+                    globals()[flag] = True
+                updated.append(import_name)
+            except Exception as e:
+                if flag:
+                    globals()[flag] = False
+                failed_import.append((import_name, str(e)))
+        # Обновляем живой SkyOS instance
+        skyos = getattr(parent_window, "_skyos_instance", None)
+        if skyos is not None:
+            for import_name in updated:
+                flag = FLAG_MAP.get(import_name)
+                if flag and hasattr(skyos, flag):
+                    try:
+                        setattr(skyos, flag, True)
+                    except Exception:
+                        pass
+        return updated, failed_import
+
     _flog("=" * 60)
-    _flog(f"start | os.name={os.name} | py={sys.version.split()[0]} | mirror={MIRROR_URL}")
+    _flog(f"start | os={os.name} | py={sys.version.split()[0]} | exe={sys.executable}")
+    _flog(f"mirror={MIRROR_URL}")
 
     missing = []
     for import_name, pip_name in REQUIRED_PACKAGES:
@@ -160,14 +200,14 @@ def check_and_install_packages(parent_window):
 
     install_window = tk.Toplevel(parent_window)
     install_window.title("🔄 Установка зависимостей")
-    install_window.geometry("560x480")
+    install_window.geometry("580x500")
     install_window.configure(bg='#f0f0f0')
     install_window.transient(parent_window)
     install_window.grab_set()
     install_window.protocol("WM_DELETE_WINDOW", lambda: None)
     install_window.update_idletasks()
-    x = parent_window.winfo_rootx() + (parent_window.winfo_width() // 2) - 280
-    y = parent_window.winfo_rooty() + (parent_window.winfo_height() // 2) - 240
+    x = parent_window.winfo_rootx() + (parent_window.winfo_width() // 2) - 290
+    y = parent_window.winfo_rooty() + (parent_window.winfo_height() // 2) - 250
     install_window.geometry(f"+{x}+{y}")
 
     status_var = tk.StringVar(value=f"Зеркало: {MIRROR_HOST}")
@@ -177,7 +217,7 @@ def check_and_install_packages(parent_window):
     ttk.Label(install_window, textvariable=status_var).pack(pady=4)
     progress = ttk.Progressbar(install_window, variable=progress_var, maximum=100)
     progress.pack(fill=tk.X, padx=20, pady=8)
-    log_text = scrolledtext.ScrolledText(install_window, height=14, width=68)
+    log_text = scrolledtext.ScrolledText(install_window, height=16, width=70)
     log_text.pack(padx=20, pady=8, fill=tk.BOTH, expand=True)
 
     def log(msg):
@@ -195,6 +235,7 @@ def check_and_install_packages(parent_window):
     log(f"📋 Недостающие библиотеки ({len(missing)}):")
     for _, pip_name in missing:
         log(f"   • {pip_name}")
+    log(f"🐍 Python: {sys.executable}")
     if INSTALL_LOG_FILE:
         log(f"📁 Лог-файл: {INSTALL_LOG_FILE}")
     log("")
@@ -205,6 +246,7 @@ def check_and_install_packages(parent_window):
         def install_thread():
             total = len(missing)
             failed = []
+            installed = []
             for i, (import_name, pip_name) in enumerate(missing):
                 install_window.after_idle(
                     lambda p=pip_name, i=i, t=total:
@@ -213,29 +255,42 @@ def check_and_install_packages(parent_window):
                 log(f"📦 [{i+1}/{total}] {pip_name}")
                 success = False
 
-                # Linux: pyaudio через apt-get (системный пакет, без portaudio19-dev)
+                # ── Linux pyaudio: apt для libs + python3-pyaudio, потом pip ──
                 if pip_name == "pyaudio" and os.name != "nt":
                     apt_bin = shutil.which("apt-get")
                     sudo_bin = shutil.which("sudo")
                     if apt_bin and sudo_bin:
-                        log("   🔧 Linux: apt-get install python3-pyaudio")
+                        log("   🔧 apt: python3-pyaudio portaudio19-dev python3-dev")
                         try:
                             chk = subprocess.run([sudo_bin, "-n", "true"],
                                                  capture_output=True, timeout=5)
                             if chk.returncode == 0:
                                 r = subprocess.run(
-                                    [sudo_bin, apt_bin, "install", "-y", "python3-pyaudio"],
-                                    capture_output=True, text=True, timeout=300)
+                                    [sudo_bin, apt_bin, "install", "-y",
+                                     "python3-pyaudio", "portaudio19-dev", "python3-dev"],
+                                    capture_output=True, text=True, timeout=600)
                                 if r.returncode == 0:
-                                    log("   ✅ pyaudio установлен через apt")
-                                    success = True
+                                    log("   ✅ apt: пакеты установлены")
                                 else:
                                     log(f"   ⚠️ apt: {(r.stderr or '')[-200:]}")
                             else:
-                                log("   ⚠️ нет sudo без пароля — пробуем pip")
+                                log("   ⚠️ нет sudo без пароля")
                         except Exception as e:
                             log(f"   ⚠️ apt error: {e}")
 
+                    # Проверяем, виден ли pyaudio после apt
+                    try:
+                        import importlib
+                        importlib.invalidate_caches()
+                        if 'pyaudio' in sys.modules:
+                            importlib.reload(sys.modules['pyaudio'])
+                        __import__('pyaudio')
+                        log("   ✅ pyaudio доступен после apt")
+                        success = True
+                    except ImportError:
+                        log("   ⚠️ pyaudio не виден текущему Python — пробуем pip")
+
+                # pip install (текущий интерпретатор)
                 if not success:
                     pip_cmd = [
                         sys.executable, "-m", "pip", "install", "--no-input",
@@ -261,8 +316,39 @@ def check_and_install_packages(parent_window):
                     except Exception as e:
                         log(f"   ❌ pip exception: {e}")
 
-                if not success:
+                # Windows pyaudio fallback — pipwin
+                if not success and pip_name == "pyaudio" and os.name == "nt":
+                    log("   🔧 Windows fallback: pipwin")
+                    try:
+                        subprocess.run([sys.executable, "-m", "pip", "install",
+                                        "--no-input", "pipwin"],
+                                       capture_output=True, timeout=180)
+                        r = subprocess.run([sys.executable, "-m", "pipwin", "install",
+                                            "pyaudio"],
+                                           capture_output=True, text=True, timeout=300)
+                        if r.returncode == 0:
+                            log("   ✅ pipwin install pyaudio")
+                            success = True
+                    except Exception as e:
+                        log(f"   ⚠️ pipwin: {e}")
+
+                if success:
+                    installed.append(pip_name)
+                else:
                     failed.append(pip_name)
+
+            # ── Обновляем флаги после установки ──
+            log("")
+            log("🔄 Перечитываем флаги доступности...")
+            updated, failed_imp = _refresh_optional()
+            if updated:
+                log(f"   ✅ Импортируются: {', '.join(updated)}")
+            for imp_name, err in failed_imp:
+                if imp_name == "pyaudio":
+                    log(f"   ⚠️ pyaudio НЕ импортируется: {err}")
+                    log(f"      Текущий Python: {sys.executable}")
+                    log(f"      Проверьте: {sys.executable} -c 'import pyaudio'")
+                    log(f"      sys.path[:3]: {sys.path[:3]}")
 
             install_window.after_idle(lambda: progress_var.set(100))
             if failed:
@@ -271,14 +357,14 @@ def check_and_install_packages(parent_window):
                 log(f"⚠️ Не удалось установить: {', '.join(failed)}")
                 if "pyaudio" in failed:
                     log("")
-                    log("💡 Установите pyaudio вручную:")
+                    log("💡 Ручная установка pyaudio:")
+                    log("   Linux:   sudo apt install python3-pyaudio portaudio19-dev python3-dev")
+                    log(f"            {sys.executable} -m pip install --break-system-packages pyaudio")
                     log("   Windows: pip install pipwin && pipwin install pyaudio")
-                    log("   Linux:   sudo apt install python3-pyaudio")
-                    log("            или: sudo apt install portaudio19-dev && pip install pyaudio")
             else:
                 status_var.set("✅ Все библиотеки установлены")
                 log("")
-                log("✅ Готово.")
+                log("✅ Готово. Диктофон должен работать.")
             if INSTALL_LOG_FILE:
                 log(f"📁 Полный лог: {INSTALL_LOG_FILE}")
             install_window.after_idle(lambda: install_btn.config(
@@ -801,7 +887,7 @@ class SkyOS:
         self.root = None
         self.APP_NAME = "SkyOS"
         self.DEVELOPER = "SkyTechnology"
-        self.VERSION = "1.0.1.8"
+        self.VERSION = "1.0.1.9"
         self.HOME_DIR = str(Path.home())
         self.SKYOS_ROOT = os.path.join(self.HOME_DIR, "SkyOS_User")
 
@@ -1160,6 +1246,7 @@ class SkyOS:
     def start_desktop(self):
         play_sound("success")
         self.root = tk.Tk()
+        self.root._skyos_instance = self
         self.root.title(f"{self.APP_NAME} {self.VERSION} - {self.computer_name} - Пользователь: {self.current_user}")
         if os.environ.get("SKYOS_ISO") == "1":
             self.root.update_idletasks()
@@ -4375,7 +4462,7 @@ class TerminalApp(AppWindow):
         self.input_entry.focus_set()
 
     def print_banner(self):
-        banner = """SkyOS Developer Terminal v3.0 (SkyOS 1.0.1.8) Добро пожаловать! Введите 'help' для списка команд."""
+        banner = """SkyOS Developer Terminal v3.0 (SkyOS 1.0.1.9) Добро пожаловать! Введите 'help' для списка команд."""
         self.print_output(banner, color="#00ff00")
 
     def print_output(self, text, color=None):

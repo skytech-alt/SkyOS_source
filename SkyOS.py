@@ -2053,7 +2053,6 @@ class SkyOS:
         self.start_button.pack(side=tk.LEFT, padx=5, pady=5)
         self.clock_label = tk.Label(self.taskbar, bg=self.COLORS["taskbar_bg"], 
                                      fg=self.COLORS["taskbar_fg"], font=("Arial", 12))
-        tk.Button(self.taskbar, text=" ", width=1, bg=self.COLORS["button_bg"], relief=tk.RAISED, command=self.toggle_show_desktop).pack(side=tk.RIGHT, fill=tk.Y)
         self.clock_label.pack(side=tk.RIGHT, padx=8)
         self.current_lang = "EN"
         self.lang_btn = tk.Button(self.taskbar, text="EN", bg=self.COLORS["button_bg"],
@@ -2070,6 +2069,16 @@ class SkyOS:
         self.tray_btn = tk.Button(self.taskbar, text="🔌 100%", bg=self.COLORS["button_bg"], fg=self.COLORS["button_fg"], relief=tk.FLAT, command=self.toggle_qs)
         self.tray_btn.pack(side=tk.RIGHT, padx=3, pady=5)
         self.root.after(2000, self.upd_bat)
+        self.vol_level = 70
+        self.vol_muted = False
+        self.root.after(1000, self.sync_keyboard_layout)
+        for seq, d in (("<XF86AudioRaiseVolume>", 5), ("<Control-Alt-Up>", 5),
+                       ("<XF86AudioLowerVolume>", -5), ("<Control-Alt-Down>", -5),
+                       ("<XF86AudioMute>", 0), ("<Control-Alt-m>", 0)):
+            try:
+                self.root.bind_all(seq, lambda e, delta=d: self.change_volume_osd(delta))
+            except Exception:
+                pass
         if os.name != "nt":
             subprocess.Popen(["setxkbmap", "-layout", "us,ru", "-option", "grp:alt_shift_toggle,grp:ctrl_shift_toggle"])
         self.window_bar = tk.Frame(self.taskbar, bg=self.COLORS["taskbar_bg"])
@@ -2192,6 +2201,82 @@ class SkyOS:
         s2 = ttk.Scale(qs, from_=0, to=100, command=lambda v: os.system(f"pactl set-sink-volume @DEFAULT_SINK@ {int(float(v))}% >/dev/null 2>&1 &") if os.name!="nt" else None)
         s2.set(70); s2.pack(fill=tk.X, padx=12, pady=3)
         qs.bind("<FocusOut>", lambda e: qs.destroy()); qs.focus_force()
+    def sync_keyboard_layout(self):
+        try:
+            if os.name != "nt":
+                out = subprocess.check_output(["xset", "-q"], text=True, stderr=subprocess.DEVNULL)
+                for line in out.splitlines():
+                    if "LED mask:" in line:
+                        mask = int(line.split("LED mask:")[1].strip().split()[0], 16)
+                        lang = "RU" if (mask & 0x1000) else "EN"
+                        if getattr(self, "current_lang", "") != lang:
+                            self.current_lang = lang
+                            self.lang_btn.config(text=lang)
+                        break
+            else:
+                import ctypes
+                hwnd = ctypes.windll.user32.GetForegroundWindow()
+                tid = ctypes.windll.user32.GetWindowThreadProcessId(hwnd, 0)
+                klid = ctypes.windll.user32.GetKeyboardLayout(tid) & 0xFFFF
+                lang = "RU" if klid == 0x0419 else "EN"
+                if getattr(self, "current_lang", "") != lang:
+                    self.current_lang = lang
+                    self.lang_btn.config(text=lang)
+        except Exception:
+            pass
+        self.root.after(700, self.sync_keyboard_layout)
+
+    def change_volume_osd(self, delta):
+        if delta == 0:
+            self.vol_muted = not self.vol_muted
+        else:
+            self.vol_muted = False
+            self.vol_level = max(0, min(100, self.vol_level + delta))
+        if os.name != "nt":
+            if self.vol_muted:
+                os.system("pactl set-sink-mute @DEFAULT_SINK@ 1 >/dev/null 2>&1; amixer sset Master mute >/dev/null 2>&1 &")
+            else:
+                os.system(f"pactl set-sink-mute @DEFAULT_SINK@ 0 >/dev/null 2>&1; pactl set-sink-volume @DEFAULT_SINK@ {self.vol_level}% >/dev/null 2>&1; amixer sset Master unmute >/dev/null 2>&1; amixer sset Master {self.vol_level}% >/dev/null 2>&1 &")
+        self.show_volume_osd()
+
+    def show_volume_osd(self):
+        if getattr(self, "_osd_after", None):
+            self.root.after_cancel(self._osd_after)
+        win = getattr(self, "_osd_win", None)
+        if not win or not win.winfo_exists():
+            win = tk.Toplevel(self.root)
+            self._osd_win = win
+            win.overrideredirect(True)
+            win.attributes("-topmost", True)
+            win.configure(bg="#111827", bd=2, relief=tk.RIDGE)
+            w, h = 260, 75
+            x = (self.root.winfo_width() - w) // 2
+            y = 45
+            win.geometry(f"{w}x{h}+{x}+{y}")
+            self._osd_lbl = tk.Label(win, font=("Arial", 11, "bold"), bg="#111827", fg="#38bdf8")
+            self._osd_lbl.pack(pady=(10, 4))
+            self._osd_bar = ttk.Progressbar(win, maximum=100, length=210)
+            self._osd_bar.pack(pady=(0, 10))
+        win.attributes("-alpha", 0.95)
+        if self.vol_muted or self.vol_level == 0:
+            self._osd_lbl.config(text="🔇 Звук выключен (0%)", fg="#f87171")
+            self._osd_bar["value"] = 0
+        else:
+            ico = "🔊" if self.vol_level > 50 else "🔉"
+            self._osd_lbl.config(text=f"{ico} Громкость: {self.vol_level}%", fg="#38bdf8")
+            self._osd_bar["value"] = self.vol_level
+        self._osd_after = self.root.after(1200, lambda: self._fade_osd(0.95))
+
+    def _fade_osd(self, alpha):
+        win = getattr(self, "_osd_win", None)
+        if not win or not win.winfo_exists():
+            return
+        if alpha > 0.1:
+            win.attributes("-alpha", alpha)
+            self._osd_after = self.root.after(40, lambda: self._fade_osd(alpha - 0.12))
+        else:
+            win.destroy()
+
     def toggle_keyboard_layout(self):
         self.current_lang = "RU" if self.current_lang == "EN" else "EN"
         self.lang_btn.config(text=self.current_lang)
@@ -5669,6 +5754,11 @@ class BrowserApp:
                     json.dump({"title": notif.title(), "body": notif.message(), "origin": notif.origin().host()}, nf)
             except Exception: pass
         profile.setNotificationPresenter(_on_web_notif)
+        b_data = os.path.join(skyos_root, "BrowserData")
+        os.makedirs(b_data, exist_ok=True)
+        profile.setPersistentStoragePath(b_data)
+        profile.setCachePath(b_data)
+        profile.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
         profile.setDownloadPath(downloads_dir)
         profile.setHttpUserAgent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
         s = profile.settings()
@@ -7283,12 +7373,31 @@ class SettingsApp(AppWindow):
     # Методы-заглушки (можно реализовать реальную логику)
     def setup_persist(self):
         t = filedialog.askdirectory(title="Выберите диск или флешку (/media/... или /mnt/...)")
-        if t:
-            p = os.path.join(t, "SkyOS_Persistent_Data"); os.makedirs(p, exist_ok=True)
-            if os.name != "nt" and not os.path.islink(self.parent.SKYOS_ROOT):
-                shutil.copytree(self.parent.SKYOS_ROOT, p, dirs_exist_ok=True)
-                shutil.rmtree(self.parent.SKYOS_ROOT); os.symlink(p, self.parent.SKYOS_ROOT)
-            messagebox.showinfo("Готово", f"Хранилище привязано:\n{p}")
+        if not t:
+            return
+        p = os.path.join(t, "SkyOS_Persistent_Data")
+        wifi_bak = os.path.join(p, "wifi_connections")
+        os.makedirs(p, exist_ok=True)
+        os.makedirs(wifi_bak, exist_ok=True)
+        if os.name != "nt":
+            if not os.path.islink(self.parent.SKYOS_ROOT):
+                for root, dirs, files in os.walk(self.parent.SKYOS_ROOT):
+                    rel = os.path.relpath(root, self.parent.SKYOS_ROOT)
+                    dst_root = os.path.join(p, rel) if rel != "." else p
+                    os.makedirs(dst_root, exist_ok=True)
+                    for f in files:
+                        dst_f = os.path.join(dst_root, f)
+                        if not os.path.exists(dst_f):
+                            shutil.copy2(os.path.join(root, f), dst_f)
+                shutil.rmtree(self.parent.SKYOS_ROOT)
+                os.symlink(p, self.parent.SKYOS_ROOT)
+            os.system(f"sudo cp -n /etc/NetworkManager/system-connections/* '{wifi_bak}/' 2>/dev/null || true")
+            os.system(f"sudo cp -n '{wifi_bak}/'* /etc/NetworkManager/system-connections/ 2>/dev/null && sudo chmod 600 /etc/NetworkManager/system-connections/* 2>/dev/null && sudo nmcli connection reload 2>/dev/null || true")
+        self.parent.load_settings()
+        self.parent.apply_theme()
+        self.parent.set_wallpaper()
+        self.parent.refresh_desktop_icons()
+        messagebox.showinfo("Готово", f"Хранилище, обои, браузер и Wi-Fi синхронизированы:\n{p}")
     def save_comp(self):
         n = self.comp_var.get().strip()
         if n:

@@ -676,7 +676,7 @@ class SkyOS:
         self.root = None
         self.APP_NAME = "SkyOS"
         self.DEVELOPER = "SkyTechnology"
-        self.VERSION = "1.0.0.6"
+        self.VERSION = "1.0.0.7"
         self.HOME_DIR = str(Path.home())
         self.SKYOS_ROOT = os.path.join(self.HOME_DIR, "SkyOS_User")
 
@@ -2329,7 +2329,7 @@ class SkyOS:
         if messagebox.askokcancel('Перезагрузка', 'Перезагрузить SkyOS?'):
             self.save_settings()
             self.save_exclusions()
-            os.execl(sys.executable, sys.executable, *sys.argv)
+            subprocess.Popen([sys.executable] + sys.argv + ["--restarted"]); self.root.destroy(); sys.exit(0)
 
     def shutdown(self):
         if messagebox.askokcancel("Завершение работы", "Вы действительно хотите выйти из SkyOS?"):

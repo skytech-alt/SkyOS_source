@@ -1,5 +1,5 @@
 import os
-os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--no-sandbox --disable-gpu --disable-gpu-compositing --disable-dev-shm-usage --ignore-certificate-errors --autoplay-policy=no-user-gesture-required"
+os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--no-sandbox --disable-blink-features=AutomationControlled --disable-gpu --disable-gpu-compositing --disable-dev-shm-usage --ignore-certificate-errors --autoplay-policy=no-user-gesture-required"
 os.environ["QT_QPA_PLATFORM"] = "xcb"
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
@@ -4731,7 +4731,7 @@ class WeatherApp:
         from PySide6.QtWidgets import QApplication, QMainWindow
         from PySide6.QtWebEngineWidgets import QWebEngineView
         from PySide6.QtCore import QUrl
-        os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--no-sandbox --disable-gpu --disable-gpu-compositing --disable-dev-shm-usage --ignore-certificate-errors --autoplay-policy=no-user-gesture-required"
+        os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--no-sandbox --disable-blink-features=AutomationControlled --disable-gpu --disable-gpu-compositing --disable-dev-shm-usage --ignore-certificate-errors --autoplay-policy=no-user-gesture-required"
         app = QApplication(sys.argv)
         win = QMainWindow()
         win.setWindowTitle("SkyWeather")
@@ -5744,7 +5744,7 @@ class BrowserApp:
         import sys
         import os
 
-        os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--no-sandbox --disable-gpu --disable-gpu-compositing --disable-dev-shm-usage --ignore-certificate-errors --autoplay-policy=no-user-gesture-required"
+        os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--no-sandbox --disable-blink-features=AutomationControlled --disable-gpu --disable-gpu-compositing --disable-dev-shm-usage --ignore-certificate-errors --autoplay-policy=no-user-gesture-required"
         app = QApplication(sys.argv)
 
         from PySide6.QtWebEngineCore import QWebEngineSettings
@@ -7002,7 +7002,7 @@ class FileAssociationManager:
         if getattr(self.skyos, "QT_AVAILABLE", False):
             url = "file://" + os.path.abspath(filepath).replace("\\", "/")
             subprocess.Popen([sys.executable, "-c",
-                "import sys,os; os.environ['QTWEBENGINE_CHROMIUM_FLAGS']='--no-sandbox --disable-gpu';"
+                "import sys,os; os.environ['QTWEBENGINE_CHROMIUM_FLAGS']='--no-sandbox --disable-blink-features=AutomationControlled --disable-gpu';"
                 "from PySide6.QtWidgets import QApplication,QMainWindow;"
                 "from PySide6.QtWebEngineWidgets import QWebEngineView;"
                 "from PySide6.QtWebEngineCore import QWebEngineSettings;"

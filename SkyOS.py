@@ -5,9 +5,9 @@ os.environ["QT_QPA_PLATFORM"] = "xcb"
 # -*- coding: utf-8 -*-
 
 """
-SkyOS 1.0.1.5 – Абсолютно лучшая ОС на Python
+SkyOS 1.0.1.6 – Абсолютно лучшая ОС на Python
 Разработчик: SkyTechnology
-Версия: 1.0.1.5 (полная, профессиональная)
+Версия: 1.0.1.6 (полная, профессиональная)
 """
 
 import tkinter as tk
@@ -706,7 +706,7 @@ class SkyOS:
         self.root = None
         self.APP_NAME = "SkyOS"
         self.DEVELOPER = "SkyTechnology"
-        self.VERSION = "1.0.1.5"
+        self.VERSION = "1.0.1.6"
         self.HOME_DIR = str(Path.home())
         self.SKYOS_ROOT = os.path.join(self.HOME_DIR, "SkyOS_User")
 
@@ -4280,7 +4280,7 @@ class TerminalApp(AppWindow):
         self.input_entry.focus_set()
 
     def print_banner(self):
-        banner = """SkyOS Developer Terminal v3.0 (SkyOS 1.0.1.5) Добро пожаловать! Введите 'help' для списка команд."""
+        banner = """SkyOS Developer Terminal v3.0 (SkyOS 1.0.1.6) Добро пожаловать! Введите 'help' для списка команд."""
         self.print_output(banner, color="#00ff00")
 
     def print_output(self, text, color=None):

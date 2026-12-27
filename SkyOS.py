@@ -5,9 +5,9 @@ os.environ["QT_QPA_PLATFORM"] = "xcb"
 # -*- coding: utf-8 -*-
 
 """
-SkyOS 1.0.1.4 – Абсолютно лучшая ОС на Python
+SkyOS 1.0.1.5 – Абсолютно лучшая ОС на Python
 Разработчик: SkyTechnology
-Версия: 1.0.1.4 (полная, профессиональная)
+Версия: 1.0.1.5 (полная, профессиональная)
 """
 
 import tkinter as tk
@@ -80,6 +80,19 @@ REQUIRED_PACKAGES = [
     ('comtypes', 'comtypes'),
 ]
 
+import socket
+
+def has_internet_connection(host="8.8.8.8", port=53, timeout=3):
+    """Проверяет доступ к интернету через сокет без долгого ожидания."""
+    try:
+        socket.setdefaulttimeout(timeout)
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.connect((host, port))
+        return True
+    except OSError:
+        return False
+
+
 def check_and_install_packages(parent_window):
     """Проверяет наличие Python-библиотек и устанавливает недостающие."""
     missing = []
@@ -95,7 +108,20 @@ def check_and_install_packages(parent_window):
     if not missing:
         print("✅ Все необходимые Python-библиотеки уже установлены")
         return True
-    
+
+        # --- НОВЫЙ БЛОК: Проверка подключения к сети ---
+    while not has_internet_connection():
+        retry = messagebox.askretrycancel(
+            "Нет подключения к интернету",
+            "Для установки недостающих компонентов системы требуется интернет.\n\n"
+            "Подключитесь к Wi-Fi (через Пуск → Настройки → Сеть и Интернет) "
+            "и нажмите «Повтор», чтобы продолжить установку.",
+            parent=parent_window
+        )
+        if not retry:
+            print("⚠️ Установка библиотек отменена пользователем из-за отсутствия сети")
+            return False
+        
     # Если есть отсутствующие, показываем окно установки
     install_window = tk.Toplevel(parent_window)
     install_window.title("🔄 Установка зависимостей")
@@ -142,7 +168,7 @@ def check_and_install_packages(parent_window):
                 
                 try:
                     # Запускаем pip install
-                    pip_cmd = [sys.executable, "-m", "pip", "install", "-i", "https://skyos-pypi-mirror.onrender.com/simple/", "--trusted-host", "skyos-pypi-mirror.onrender.com", "--timeout", "15"]
+                    pip_cmd = [sys.executable, "-m", "pip", "install", "-i", "https://skyos-pypi-mirror.onrender.com/simple/", "--trusted-host", "skyos-pypi-mirror.onrender.com", "--timeout", "60"]
                     if os.name != "nt":
                         pip_cmd.append("--break-system-packages")
                     pip_cmd.append(pip_name)
@@ -679,7 +705,7 @@ class SkyOS:
         self.root = None
         self.APP_NAME = "SkyOS"
         self.DEVELOPER = "SkyTechnology"
-        self.VERSION = "1.0.1.4"
+        self.VERSION = "1.0.1.5"
         self.HOME_DIR = str(Path.home())
         self.SKYOS_ROOT = os.path.join(self.HOME_DIR, "SkyOS_User")
 
@@ -4253,7 +4279,7 @@ class TerminalApp(AppWindow):
         self.input_entry.focus_set()
 
     def print_banner(self):
-        banner = """SkyOS Developer Terminal v3.0 (SkyOS 1.0.1.4) Добро пожаловать! Введите 'help' для списка команд."""
+        banner = """SkyOS Developer Terminal v3.0 (SkyOS 1.0.1.5) Добро пожаловать! Введите 'help' для списка команд."""
         self.print_output(banner, color="#00ff00")
 
     def print_output(self, text, color=None):

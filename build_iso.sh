@@ -182,7 +182,7 @@ echo "SkyOS 1.0.0.6" > /etc/issue
 sed -i 's/PRETTY_NAME=.*/PRETTY_NAME="SkyOS 1.0.0.6 (SkyTechnology)"/' /etc/os-release || true
 systemctl enable NetworkManager || true
 systemctl enable bluetooth || true
-dpkg --add-architecture i386 && apt-get update && apt-get install -y wine32 || true
+dpkg --add-architecture i386 && apt-get update && apt-get install -y wine32 wine-mono wine-gecko winetricks cabextract || true
 if [ -f /opt/skyos/logo.png ]; then
     find /usr/share/desktop-base /usr/share/plymouth -type f -name "*logo*.png" -exec cp /opt/skyos/logo.png {} \; 2>/dev/null || true
     cp /opt/skyos/logo.png /usr/share/plymouth/themes/spinner/watermark.png 2>/dev/null || true

@@ -624,6 +624,16 @@ def play_sound(sound_type):
             winsound.MessageBeep(winsound.MB_ICONASTERISK)
         elif sound_type == "shutdown":
             winsound.MessageBeep(winsound.MB_ICONQUESTION)
+    else:
+        snd_map = {
+            "startup": "/usr/share/sounds/freedesktop/stereo/service-login.oga",
+            "success": "/usr/share/sounds/freedesktop/stereo/complete.oga",
+            "error": "/usr/share/sounds/freedesktop/stereo/dialog-error.oga",
+            "shutdown": "/usr/share/sounds/freedesktop/stereo/service-logout.oga",
+        }
+        f = snd_map.get(sound_type)
+        if f and os.path.exists(f):
+            os.system(f"paplay '{f}' >/dev/null 2>&1 &")
 
 # ==================== Хэш пароля ====================
 def hash_password(password):

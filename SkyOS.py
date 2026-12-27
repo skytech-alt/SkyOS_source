@@ -5,9 +5,9 @@ os.environ["QT_QPA_PLATFORM"] = "xcb"
 # -*- coding: utf-8 -*-
 
 """
-SkyOS 1.0.1.7 – Абсолютно лучшая ОС на Python
+SkyOS 1.0.1.8 – Абсолютно лучшая ОС на Python
 Разработчик: SkyTechnology
-Версия: 1.0.1.7 (полная, профессиональная)
+Версия: 1.0.1.8 (полная, профессиональная)
 """
 
 import tkinter as tk
@@ -104,110 +104,190 @@ def has_internet_connection(hosts=None, timeout=5):
 
 def check_and_install_packages(parent_window):
     """Проверяет наличие Python-библиотек и устанавливает недостающие."""
+    # Постоянный лог-файл
+    try:
+        _home = os.path.expanduser("~")
+        _skyos_dir = os.path.join(_home, "SkyOS_User")
+        os.makedirs(_skyos_dir, exist_ok=True)
+        INSTALL_LOG_FILE = os.path.join(_skyos_dir, "install.log")
+    except Exception:
+        INSTALL_LOG_FILE = None
+
+    def _flog(msg):
+        try:
+            if INSTALL_LOG_FILE:
+                with open(INSTALL_LOG_FILE, "a", encoding="utf-8") as f:
+                    f.write(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] {msg}\n")
+        except Exception:
+            pass
+        try:
+            print(msg, flush=True)
+        except Exception:
+            pass
+
+    _flog("=" * 60)
+    _flog(f"start | os.name={os.name} | py={sys.version.split()[0]} | mirror={MIRROR_URL}")
+
     missing = []
     for import_name, pip_name in REQUIRED_PACKAGES:
-        if os.name != "nt" and pip_name in ("pycaw", "comtypes", "keyboard", "pyaudio"):
+        if os.name != "nt" and pip_name in ("pycaw", "comtypes", "keyboard"):
+            _flog(f"SKIP {pip_name} (Windows-only)")
             continue
         try:
             __import__(import_name)
-            print(f"✅ Библиотека {pip_name} уже установлена")
+            _flog(f"OK   {pip_name} already installed")
         except ImportError:
             missing.append((import_name, pip_name))
-    
+            _flog(f"MISS {pip_name}")
+
+    _flog(f"Missing: {[p for _, p in missing]}")
+
     if not missing:
-        print("✅ Все необходимые Python-библиотеки уже установлены")
+        _flog("Nothing to install.")
         return True
 
-        # --- НОВЫЙ БЛОК: Проверка подключения к сети ---
     while not has_internet_connection():
         retry = messagebox.askretrycancel(
             "Нет подключения к интернету",
             "Для установки недостающих компонентов системы требуется интернет.\n\n"
-            "Подключитесь к Wi-Fi (через Пуск → Настройки → Сеть и Интернет) "
-            "и нажмите «Повтор», чтобы продолжить установку.",
+            f"Не удаётся подключиться к зеркалу {MIRROR_HOST}.\n"
+            "Подключитесь к сети и нажмите «Повтор».",
             parent=parent_window
         )
         if not retry:
-            print("⚠️ Установка библиотек отменена пользователем из-за отсутствия сети")
+            _flog("User cancelled (no network)")
             return False
-        
-    # Если есть отсутствующие, показываем окно установки
+
     install_window = tk.Toplevel(parent_window)
     install_window.title("🔄 Установка зависимостей")
-    install_window.geometry("500x400")
+    install_window.geometry("560x480")
     install_window.configure(bg='#f0f0f0')
     install_window.transient(parent_window)
     install_window.grab_set()
     install_window.protocol("WM_DELETE_WINDOW", lambda: None)
-    
-    # Центрирование
     install_window.update_idletasks()
-    x = parent_window.winfo_rootx() + (parent_window.winfo_width() // 2) - (500 // 2)
-    y = parent_window.winfo_rooty() + (parent_window.winfo_height() // 2) - (400 // 2)
+    x = parent_window.winfo_rootx() + (parent_window.winfo_width() // 2) - 280
+    y = parent_window.winfo_rooty() + (parent_window.winfo_height() // 2) - 240
     install_window.geometry(f"+{x}+{y}")
-    
-    status_var = tk.StringVar(value="Подготовка...")
+
+    status_var = tk.StringVar(value=f"Зеркало: {MIRROR_HOST}")
     progress_var = tk.DoubleVar(value=0)
-    
-    ttk.Label(install_window, text="Установка Python-библиотек", font=("Arial", 14, "bold")).pack(pady=10)
-    ttk.Label(install_window, textvariable=status_var).pack(pady=5)
-    
+    ttk.Label(install_window, text="Установка Python-библиотек",
+              font=("Arial", 14, "bold")).pack(pady=8)
+    ttk.Label(install_window, textvariable=status_var).pack(pady=4)
     progress = ttk.Progressbar(install_window, variable=progress_var, maximum=100)
-    progress.pack(fill=tk.X, padx=20, pady=10)
-    
-    log_text = scrolledtext.ScrolledText(install_window, height=10, width=60)
-    log_text.pack(padx=20, pady=10)
-    
+    progress.pack(fill=tk.X, padx=20, pady=8)
+    log_text = scrolledtext.ScrolledText(install_window, height=14, width=68)
+    log_text.pack(padx=20, pady=8, fill=tk.BOTH, expand=True)
+
     def log(msg):
+        _flog(msg)
         def _log():
             log_text.insert(tk.END, msg + "\n")
             log_text.see(tk.END)
         install_window.after_idle(_log)
-    
+
+    btn_frame = ttk.Frame(install_window)
+    btn_frame.pack(pady=8)
+    install_btn = ttk.Button(btn_frame, text="🚀 Начать установку")
+    install_btn.pack()
+
+    log(f"📋 Недостающие библиотеки ({len(missing)}):")
+    for _, pip_name in missing:
+        log(f"   • {pip_name}")
+    if INSTALL_LOG_FILE:
+        log(f"📁 Лог-файл: {INSTALL_LOG_FILE}")
+    log("")
+
     def install():
         install_btn.config(state=tk.DISABLED)
         status_var.set("Установка...")
-        
         def install_thread():
             total = len(missing)
+            failed = []
             for i, (import_name, pip_name) in enumerate(missing):
-                install_window.after_idle(lambda p=pip_name, i=i, t=total: status_var.set(f"[{i+1}/{t}] Установка {p}..."))
+                install_window.after_idle(
+                    lambda p=pip_name, i=i, t=total:
+                    status_var.set(f"[{i+1}/{t}] Установка {p}..."))
                 install_window.after_idle(lambda p=i, t=total: progress_var.set((p / t) * 100))
-                log(f"📦 Устанавливаем {pip_name}...")
-                
-                try:
-                    # Запускаем pip install
-                    pip_cmd = [sys.executable, "-m", "pip", "install", "--no-input", "-i", MIRROR_URL, "--trusted-host", MIRROR_HOST, "--timeout", "120"]
-                    log(f"Установка {pip_name} запущена, ждём...")
+                log(f"📦 [{i+1}/{total}] {pip_name}")
+                success = False
+
+                # Linux: pyaudio через apt-get (системный пакет, без portaudio19-dev)
+                if pip_name == "pyaudio" and os.name != "nt":
+                    apt_bin = shutil.which("apt-get")
+                    sudo_bin = shutil.which("sudo")
+                    if apt_bin and sudo_bin:
+                        log("   🔧 Linux: apt-get install python3-pyaudio")
+                        try:
+                            chk = subprocess.run([sudo_bin, "-n", "true"],
+                                                 capture_output=True, timeout=5)
+                            if chk.returncode == 0:
+                                r = subprocess.run(
+                                    [sudo_bin, apt_bin, "install", "-y", "python3-pyaudio"],
+                                    capture_output=True, text=True, timeout=300)
+                                if r.returncode == 0:
+                                    log("   ✅ pyaudio установлен через apt")
+                                    success = True
+                                else:
+                                    log(f"   ⚠️ apt: {(r.stderr or '')[-200:]}")
+                            else:
+                                log("   ⚠️ нет sudo без пароля — пробуем pip")
+                        except Exception as e:
+                            log(f"   ⚠️ apt error: {e}")
+
+                if not success:
+                    pip_cmd = [
+                        sys.executable, "-m", "pip", "install", "--no-input",
+                        "-i", MIRROR_URL,
+                        "--trusted-host", MIRROR_HOST,
+                        "--timeout", "120",
+                    ]
                     if os.name != "nt":
                         pip_cmd.append("--break-system-packages")
                     pip_cmd.append(pip_name)
-                    result = subprocess.run(pip_cmd, capture_output=True, text=True, timeout=900)
-                    if result.returncode == 0:
-                        log(f"✅ {pip_name} установлен успешно")
-                    else:
-                        err_tail = (result.stderr or result.stdout or "")[-300:].strip()
-                        log(f"❌ Ошибка установки {pip_name}: {err_tail}")
-                except subprocess.TimeoutExpired:
-                    log(f"⏱️ Таймаут установки {pip_name} (900 с). Зеркало {MIRROR_HOST} отвечает слишком медленно.")
-                except Exception as e:
-                    log(f"❌ Исключение при установке {pip_name}: {e}")
-            
+                    log(f"   pip install {pip_name} (mirror: {MIRROR_HOST})")
+                    try:
+                        r = subprocess.run(pip_cmd, capture_output=True,
+                                           text=True, timeout=900)
+                        if r.returncode == 0:
+                            log("   ✅ pip install успешен")
+                            success = True
+                        else:
+                            err = (r.stderr or r.stdout or "")[-500:].strip()
+                            log(f"   ❌ pip error: {err}")
+                    except subprocess.TimeoutExpired:
+                        log("   ⏱️ Таймаут pip (900 с)")
+                    except Exception as e:
+                        log(f"   ❌ pip exception: {e}")
+
+                if not success:
+                    failed.append(pip_name)
+
             install_window.after_idle(lambda: progress_var.set(100))
-            install_window.after_idle(lambda: status_var.set("Установка завершена"))
-            log("✅ Все библиотеки установлены. Нажмите «Закрыть», чтобы продолжить.")
+            if failed:
+                status_var.set(f"Ошибки: {', '.join(failed)}")
+                log("")
+                log(f"⚠️ Не удалось установить: {', '.join(failed)}")
+                if "pyaudio" in failed:
+                    log("")
+                    log("💡 Установите pyaudio вручную:")
+                    log("   Windows: pip install pipwin && pipwin install pyaudio")
+                    log("   Linux:   sudo apt install python3-pyaudio")
+                    log("            или: sudo apt install portaudio19-dev && pip install pyaudio")
+            else:
+                status_var.set("✅ Все библиотеки установлены")
+                log("")
+                log("✅ Готово.")
+            if INSTALL_LOG_FILE:
+                log(f"📁 Полный лог: {INSTALL_LOG_FILE}")
             install_window.after_idle(lambda: install_btn.config(
                 state=tk.NORMAL, text="Закрыть", command=install_window.destroy))
             install_window.after_idle(lambda: install_window.protocol(
                 "WM_DELETE_WINDOW", install_window.destroy))
-        
         threading.Thread(target=install_thread, daemon=True).start()
-    
-    btn_frame = ttk.Frame(install_window)
-    btn_frame.pack(pady=10)
-    install_btn = ttk.Button(btn_frame, text="🚀 Начать установку", command=install)
-    install_btn.pack()
-    
+
+    install_btn.config(command=install)
     install_window.wait_window()
     return True
 
@@ -721,7 +801,7 @@ class SkyOS:
         self.root = None
         self.APP_NAME = "SkyOS"
         self.DEVELOPER = "SkyTechnology"
-        self.VERSION = "1.0.1.7"
+        self.VERSION = "1.0.1.8"
         self.HOME_DIR = str(Path.home())
         self.SKYOS_ROOT = os.path.join(self.HOME_DIR, "SkyOS_User")
 
@@ -4295,7 +4375,7 @@ class TerminalApp(AppWindow):
         self.input_entry.focus_set()
 
     def print_banner(self):
-        banner = """SkyOS Developer Terminal v3.0 (SkyOS 1.0.1.7) Добро пожаловать! Введите 'help' для списка команд."""
+        banner = """SkyOS Developer Terminal v3.0 (SkyOS 1.0.1.8) Добро пожаловать! Введите 'help' для списка команд."""
         self.print_output(banner, color="#00ff00")
 
     def print_output(self, text, color=None):

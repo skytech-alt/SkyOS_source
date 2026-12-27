@@ -169,10 +169,11 @@ def check_and_install_packages(parent_window):
                 try:
                     # Запускаем pip install
                     pip_cmd = [sys.executable, "-m", "pip", "install", "-i", "https://skyos-pypi-mirror.onrender.com/simple/", "--trusted-host", "skyos-pypi-mirror.onrender.com", "--timeout", "60"]
+                    log(f"Установка {pip_name} запущена, ждём...")
                     if os.name != "nt":
                         pip_cmd.append("--break-system-packages")
                     pip_cmd.append(pip_name)
-                    result = subprocess.run(pip_cmd, capture_output=True, text=True, timeout=35)
+                    result = subprocess.run(pip_cmd, capture_output=True, text=True, timeout=180)
                     if result.returncode == 0:
                         log(f"✅ {pip_name} установлен успешно")
                     else:

@@ -1,20 +1,17 @@
-import os
-os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--no-sandbox --disable-blink-features=AutomationControlled --disable-gpu --disable-gpu-compositing --disable-dev-shm-usage --ignore-certificate-errors --autoplay-policy=no-user-gesture-required"
-os.environ["QT_QPA_PLATFORM"] = "xcb"
+
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+"""SkyOS 1.0.1.9 — SkyTechnology. Исправления для Debian и интеграция SkyLauncher."""
 
-"""
-SkyOS 1.0.1.9 – Абсолютно лучшая ОС на Python
-Разработчик: SkyTechnology
-Версия: 1.0.1.9 (полная, профессиональная)
-"""
+import codecs
+import queue
+import signal
+import shlex
 
 import tkinter as tk
 from tkinter import ttk, scrolledtext, messagebox, simpledialog, filedialog, colorchooser, Tk
 import os
 import sys
-import datetime
 import json
 import shutil
 import subprocess
@@ -59,9 +56,12 @@ def _patch_messagebox_topmost():
         setattr(messagebox, _fn_name, _make_wrapper(_orig))
 _patch_messagebox_topmost()
 
-sys.stdout = open('/tmp/skyos_debug.log' if os.name != 'nt' else 'skyos_debug.log', 'w', encoding='utf-8')
-sys.stderr = sys.stdout
-print("=== SkyOS запущен ===", flush=True)
+if __name__ == "__main__":
+    log_dir = Path.home() / "SkyOS_User"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    sys.stdout = open(log_dir / "skyos_debug.log", "a", encoding="utf-8", buffering=1)
+    sys.stderr = sys.stdout
+    print("=== SkyOS запущен ===")
 
 
 
@@ -204,7 +204,7 @@ def check_and_install_packages(parent_window):
     install_window.configure(bg='#f0f0f0')
     install_window.transient(parent_window)
     install_window.grab_set()
-    install_window.protocol("WM_DELETE_WINDOW", lambda: None)
+    install_window.protocol("WM_DELETE_WINDOW", install_window.destroy)
     install_window.update_idletasks()
     x = parent_window.winfo_rootx() + (parent_window.winfo_width() // 2) - 290
     y = parent_window.winfo_rooty() + (parent_window.winfo_height() // 2) - 250
@@ -247,7 +247,7 @@ def check_and_install_packages(parent_window):
             total = len(missing)
             failed = []
             installed = []
-            for i, (import_name, pip_name) in enumerate(missing):
+            for i, (_import_name, pip_name) in enumerate(missing):
                 install_window.after_idle(
                     lambda p=pip_name, i=i, t=total:
                     status_var.set(f"[{i+1}/{t}] Установка {p}..."))
@@ -467,7 +467,7 @@ def fix_zip_structure(extract_dir):
         return vlc_app_dir
     
     # Ищем libvlc.dll где-то ещё
-    for root, dirs, files in os.walk(extract_dir):
+    for root, _dirs, files in os.walk(extract_dir):
         if "libvlc.dll" in files:
             return root
     
@@ -481,7 +481,7 @@ def install_vlc(parent_window):
     install_window.configure(bg='#f0f0f0')
     install_window.transient(parent_window)
     install_window.grab_set()
-    install_window.protocol("WM_DELETE_WINDOW", lambda: None)
+    install_window.protocol("WM_DELETE_WINDOW", install_window.destroy)
 
     # центрирование
     install_window.update_idletasks()
@@ -575,233 +575,6 @@ def install_vlc(parent_window):
     install_window.wait_window()
     return globals().get('VLC_PATH', None)
 
-def _unused_vlc_block():
-    
-    # Функция для исправления структуры ZIP (внутренняя)
-    def fix_zip_structure(extract_dir):
-        """Исправляет структуру, если архив содержит лишние вложенные папки."""
-        vlc_app_dir = os.path.join(extract_dir, "app")
-        
-        # Проверяем, правильная ли структура
-        if os.path.exists(os.path.join(vlc_app_dir, "libvlc.dll")):
-            return vlc_app_dir
-        
-        # Может быть, архив содержит папку app внутри папки app?
-        nested_app = os.path.join(extract_dir, "app", "app")
-        if os.path.exists(os.path.join(nested_app, "libvlc.dll")):
-            log("🔧 Обнаружена вложенная структура, исправляем...")
-            # Переносим всё из внутренней папки app в основную
-            for item in os.listdir(nested_app):
-                src = os.path.join(nested_app, item)
-                dst = os.path.join(vlc_app_dir, item)
-                if os.path.exists(dst):
-                    if os.path.isdir(dst):
-                        shutil.rmtree(dst)
-                    else:
-                        os.remove(dst)
-                shutil.move(src, dst)
-            os.rmdir(nested_app)
-            return vlc_app_dir
-        
-        # Ищем libvlc.dll где-то ещё
-        for root, dirs, files in os.walk(extract_dir):
-            if "libvlc.dll" in files:
-                return root
-        
-        return None
-    
-    # Функция для распаковки скачанного файла
-    def extract_downloaded_file(zip_path):
-        """Распаковывает указанный ZIP-архив VLC."""
-        try:
-            log("📦 Распаковка архива...")
-            status_var.set("Распаковка...")
-            progress_var.set(0)
-            
-            with zipfile.ZipFile(zip_path, 'r') as zip_ref:
-                files = zip_ref.namelist()
-                total = len(files)
-                for i, file in enumerate(files):
-                    zip_ref.extract(file, target_dir)
-                    if i % 10 == 0:
-                        percent = int(i * 100 / total)
-                        progress_var.set(percent)
-            log("✅ Распаковка завершена!")
-
-            # Исправляем структуру
-            vlc_final_path = fix_zip_structure(target_dir)
-            
-            if vlc_final_path and os.path.exists(os.path.join(vlc_final_path, "libvlc.dll")):
-                log(f"✅ VLC установлен в: {vlc_final_path}")
-                status_var.set("Установка завершена!")
-                
-                # Сообщение о перезагрузке
-                install_window.after(100, lambda: messagebox.showinfo(
-                    "Установка VLC",
-                    "VLC успешно установлен!\n\n"
-                    "Для корректной работы медиаплеера рекомендуется перезапустить SkyOS.\n"
-                    "Просто закройте и откройте ОС заново."
-                ))
-                
-                # ... остальной код (настройка окружения, сохранение VLC_PATH и т.д.)
-                
-                # Настраиваем окружение
-                os.environ['PATH'] = vlc_final_path + os.pathsep + os.environ.get('PATH', '')
-                plugins_dir = os.path.join(vlc_final_path, "plugins")
-                if os.path.exists(plugins_dir):
-                    os.environ['VLC_PLUGIN_PATH'] = plugins_dir
-                
-                # Сохраняем результат глобально
-                global VLC_PATH
-                VLC_PATH = vlc_final_path
-                
-                # Закрываем окно через 2 секунды
-                install_window.after(2000, install_window.destroy)
-                return True
-            else:
-                log("❌ Не удалось найти libvlc.dll после распаковки")
-                status_var.set("Ошибка установки")
-                return False
-        except Exception as e:
-            log(f"❌ Ошибка распаковки: {str(e)}")
-            status_var.set("Ошибка")
-            return False
-    
-    # Функция для ручного скачивания
-    def show_manual_download():
-        """Показывает инструкцию по ручному скачиванию VLC."""
-        import webbrowser
-        msg = (
-            "Автоматическое скачивание с Google Drive не удалось.\n\n"
-            "Пожалуйста, скачайте VLC вручную:\n"
-            "1. Нажмите OK, чтобы открыть ссылку в браузере.\n"
-            "2. На странице Google Drive нажмите 'Скачать всё равно'.\n"
-            "3. Сохраните ZIP-архив на компьютере.\n"
-            "4. После скачивания нажмите OK в этом окне и выберите файл."
-        )
-        
-        if messagebox.askokcancel("Ручное скачивание", msg, parent=install_window):
-            # Открываем ссылку в браузере
-            webbrowser.open(VLC_ZIP_URL)
-            
-            # Ждём немного и запрашиваем путь к скачанному файлу
-            install_window.after(1000, lambda: select_downloaded_file())
-    
-    def select_downloaded_file():
-        """Запрашивает путь к скачанному файлу."""
-        zip_path = filedialog.askopenfilename(
-            title="Выберите скачанный ZIP-архив VLC",
-            filetypes=[("ZIP files", "*.zip"), ("All files", "*.*")],
-            parent=install_window
-        )
-        if zip_path:
-            status_var.set("Распаковка...")
-            extract_downloaded_file(zip_path)
-        else:
-            log("❌ Файл не выбран, установка отменена")
-            status_var.set("Установка отменена")
-            # Даём возможность попробовать снова
-            download_btn.config(state=tk.NORMAL)
-
-    def cancel_install():
-        install_window.destroy()
-
-        cancel_btn = ttk.Button(btn_frame, text="⏸ Не сейчас", command=cancel_install)
-        cancel_btn.pack(side=tk.LEFT, padx=5)
-    
-    def start_download():
-        """Начинает скачивание."""
-        download_btn.config(state=tk.DISABLED)
-        status_var.set("Скачивание...")
-        
-        def download_thread():
-            try:
-                temp_zip = os.path.join(tempfile.gettempdir(), "vlc_install.zip")
-                
-                def report_progress(block_num, block_size, total_size):
-                    if total_size > 0:
-                        percent = min(100, int(block_num * block_size * 100 / total_size))
-                        install_window.after_idle(lambda: progress_var.set(percent))
-                        install_window.after_idle(lambda: status_var.set(f"Скачивание: {percent}%"))
-                
-                log("🌐 Начинаем скачивание с Google Drive...")
-                
-                # Специальные заголовки для обхода предупреждения Google Drive
-                request = urllib.request.Request(
-                    VLC_ZIP_URL,
-                    headers={
-                        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-                        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
-                    }
-                )
-                
-                try:
-                    with urllib.request.urlopen(request) as response:
-                        total_size = int(response.headers.get('Content-Length', 0))
-                        downloaded = 0
-                        
-                        with open(temp_zip, 'wb') as out_file:
-                            while True:
-                                chunk = response.read(8192)
-                                if not chunk:
-                                    break
-                                out_file.write(chunk)
-                                downloaded += len(chunk)
-                                if total_size > 0:
-                                    percent = int(downloaded * 100 / total_size)
-                                    install_window.after_idle(lambda p=percent: progress_var.set(p))
-                                    install_window.after_idle(lambda p=percent: status_var.set(f"Скачивание: {p}%"))
-                    
-                    log("✅ Скачивание завершено!")
-                    
-                    # Проверяем ZIP
-                    if not zipfile.is_zipfile(temp_zip):
-                        with open(temp_zip, 'r', encoding='utf-8', errors='ignore') as f:
-                            content = f.read(2000)
-                            if "Google Drive" in content and "virus" in content.lower():
-                                log("⚠️ Google Drive требует ручного скачивания")
-                                install_window.after_idle(show_manual_download)
-                                return
-                        log("❌ Скачанный файл не является ZIP-архивом")
-                        install_window.after_idle(lambda: status_var.set("Ошибка: не ZIP"))
-                        install_window.after_idle(lambda: download_btn.config(state=tk.NORMAL))
-                        return
-                    
-                    # Распаковываем
-                    extract_downloaded_file(temp_zip)
-                    
-                    # Удаляем временный файл
-                    try:
-                        os.remove(temp_zip)
-                    except:
-                        pass
-                    
-                except urllib.error.HTTPError as e:
-                    log(f"❌ HTTP ошибка: {e.code}")
-                    install_window.after_idle(show_manual_download)
-                except Exception as e:
-                    log(f"❌ Ошибка сети: {str(e)}")
-                    install_window.after_idle(show_manual_download)
-                
-            except Exception as e:
-                log(f"❌ Ошибка: {str(e)}")
-                install_window.after_idle(lambda: status_var.set("Ошибка"))
-                install_window.after_idle(lambda: download_btn.config(state=tk.NORMAL))
-        
-        threading.Thread(target=download_thread, daemon=True).start()
-    
-    # Кнопка начала скачивания
-    download_btn = ttk.Button(btn_frame, text="🚀 Начать скачивание", command=start_download)
-    download_btn.pack()
-    
-    # Ждём закрытия окна (блокирует, пока окно не закроется)
-    install_window.wait_window()
-    
-    # Возвращаем путь
-    return globals().get('VLC_PATH', None)
-
-    pass
-
 def check_and_install_vlc(parent_window):
     """Проверяет наличие VLC и запускает установку."""
     vlc_path = get_vlc_path()
@@ -879,7 +652,53 @@ try:
 except ImportError:
     QT_AVAILABLE = False
 
-# ==================== Главный класс ОС ====================
+# ==================== SkyLauncher ====================
+SKYLAUNCHER_VERSION = "0.1.1"
+SKYLAUNCHER_PACKAGE = f"skylauncher_{SKYLAUNCHER_VERSION}_amd64.deb"
+SKYLAUNCHER_URL = (
+    "https://github.com/vorobjewsen30-max/SkyLauncher/releases/download/"
+    f"v{SKYLAUNCHER_VERSION}/{SKYLAUNCHER_PACKAGE}"
+)
+SKYLAUNCHER_SHA256 = "a44a744317806ab437b628e166a88e8185b2ab4f0af4fe58f829a095a1e936e6"
+
+
+def install_skylauncher(apps_dir, package=None):
+    """Проверяет пакет до распаковки. Готовая версия доступна и без сети."""
+    base = Path(apps_dir) / "SkyLauncher"
+    target = base / SKYLAUNCHER_VERSION
+    ui = Path("usr/lib/skylauncher/ui.py")
+    required = (ui, ui.with_name("skylauncher.py"), ui.with_name("panel.png"))
+    if all((target / name).is_file() for name in required):
+        return target / ui
+    if not shutil.which("dpkg-deb"):
+        raise RuntimeError("Для распаковки SkyLauncher нужен dpkg-deb из пакета dpkg.")
+    base.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".install-", dir=base) as tmp:
+        stage = Path(tmp)
+        deb = stage / SKYLAUNCHER_PACKAGE
+        source = Path(package) if package else Path(__file__).resolve().with_name(SKYLAUNCHER_PACKAGE)
+        if source.is_file():
+            data = source.read_bytes()
+        else:
+            request = urllib.request.Request(SKYLAUNCHER_URL, headers={"User-Agent": "SkyOS"})
+            with urllib.request.urlopen(request, timeout=15) as response:
+                data = response.read(1024 * 1024 + 1)
+        if hashlib.sha256(data).hexdigest() != SKYLAUNCHER_SHA256:
+            raise ValueError("Контрольная сумма SkyLauncher не совпала. Проверьте файл или повторите загрузку.")
+        deb.write_bytes(data)
+        extracted = stage / "app"
+        result = subprocess.run(["dpkg-deb", "-x", str(deb), str(extracted)],
+                                capture_output=True, text=True, timeout=20)
+        if result.returncode:
+            raise RuntimeError(result.stderr.strip() or "Ошибка распаковки пакета SkyLauncher.")
+        if not all((extracted / name).is_file() for name in required):
+            raise ValueError("В пакете не хватает файлов SkyLauncher.")
+        if target.exists():
+            target.rename(base / f"incomplete-{time.time_ns()}")
+        extracted.rename(target)
+    return target / ui
+
+
 # ==================== Главный класс ОС ====================
 class SkyOS:
     def __init__(self):
@@ -975,6 +794,10 @@ class SkyOS:
         self._setting_wallpaper = False
         self.memory_reserve = 512
         self.child_processes = []
+        self.exe_processes = {}
+        self.callbacks = queue.SimpleQueue()
+        self.skylauncher_busy = False
+        self.skylauncher_process = None
 
         # Флаги доступности библиотек
         self.PIL_AVAILABLE = PIL_AVAILABLE
@@ -1019,7 +842,8 @@ class SkyOS:
 
     def init_filesystem(self):
         if os.path.islink(self.SKYOS_ROOT) and not os.path.exists(self.SKYOS_ROOT):
-            os.unlink(self.SKYOS_ROOT)
+            messagebox.showerror("SkyOS", "Подключите диск с пользовательскими данными и запустите SkyOS снова.")
+            raise SystemExit(1)
         for d in self.COMMON_DIRS:
             os.makedirs(d, exist_ok=True)
 
@@ -1138,9 +962,9 @@ class SkyOS:
         def create():
             username = entry_username.get().strip()
             password = entry_password.get().strip()
-            if not username:
+            if not username or Path(username).name != username or username in (".", ".."):
                 play_sound("error")
-                messagebox.showerror("Ошибка", "Имя пользователя не может быть пустым", parent=dialog)
+                messagebox.showerror("Ошибка", "Недопустимое имя пользователя", parent=dialog)
                 return
             if username in self.users:
                 play_sound("error")
@@ -1222,9 +1046,9 @@ class SkyOS:
         def create():
             username = entry_username.get().strip()
             password = entry_password.get().strip()
-            if not username:
+            if not username or Path(username).name != username or username in (".", ".."):
                 play_sound("error")
-                messagebox.showerror("Ошибка", "Имя пользователя не может быть пустым", parent=dialog)
+                messagebox.showerror("Ошибка", "Недопустимое имя пользователя", parent=dialog)
                 return
             if username in self.users:
                 play_sound("error")
@@ -1250,7 +1074,10 @@ class SkyOS:
         self.root.title(f"{self.APP_NAME} {self.VERSION} - {self.computer_name} - Пользователь: {self.current_user}")
         if os.environ.get("SKYOS_ISO") == "1":
             self.root.update_idletasks()
-            self.root.attributes("-zoomed", True)
+            try:
+                self.root.attributes("-zoomed", True)
+            except tk.TclError:
+                self.root.attributes("-fullscreen", True)
         else:
             self.root.geometry("1024x768")
         self.root.configure(bg=self.COLORS["desktop_bg"])
@@ -1258,6 +1085,7 @@ class SkyOS:
         self.root.bind("<Configure>", self.on_root_resize)
         
         self.root.after(1000, self._check_download_manager_signal)
+        self.root.after(50, self._dispatch_callbacks)
         
         # Создаём рабочий стол и панель задач
         self.create_desktop()
@@ -1272,8 +1100,11 @@ class SkyOS:
         self.set_wallpaper(self.DEFAULT_WALLPAPER)
 
         # Установка пакетов в главном потоке и запуск автозагрузки
-        self.root.after(500, lambda: check_and_install_packages(self.root))
+        if os.name == "nt":
+            self.root.after(500, lambda: check_and_install_packages(self.root))
         self.root.after(1500, self.run_autostart_apps)
+        self.create_hud_widget()
+        self.load_sticky_notes()
         
         # ========== Горячие клавиши ==========
         # Ctrl+...
@@ -1324,48 +1155,44 @@ class SkyOS:
     # ==================== Горячие клавиши ====================
 
     def hotkey_copy(self, event=None):
-        if os.name != "nt":
-            try:
-                w = self.root.focus_get()
-                txt = w.selection_get() if w else ""
-                if txt:
-                    subprocess.Popen(["xclip", "-selection", "clipboard"], stdin=subprocess.PIPE).communicate(txt.encode())
-            except Exception: pass
         """Копирует выделенный элемент в буфер обмена (Ctrl+C)."""
         focused = self.root.focus_get()
-        if isinstance(focused, (tk.Entry, tk.Text, scrolledtext.ScrolledText)):
+        if isinstance(focused, (tk.Entry, ttk.Entry, tk.Text)):
             focused.event_generate("<<Copy>>")
-        elif hasattr(focused, 'selection_get'):
-            try:
-                text = focused.selection_get()
-                self.root.clipboard_clear()
-                self.root.clipboard_append(text)
-            except:
-                pass
-        else:
-            self.hotkey_copy_selected_files()
+            return "break"
+        self.hotkey_copy_selected_files()
 
     def hotkey_cut(self, event=None):
         """Вырезает выделенный элемент (Ctrl+X)."""
         focused = self.root.focus_get()
-        if isinstance(focused, (tk.Entry, tk.Text, scrolledtext.ScrolledText)):
+        if isinstance(focused, (tk.Entry, ttk.Entry, tk.Text)):
             focused.event_generate("<<Cut>>")
-        else:
-            self.hotkey_cut_selected_files()
+            return "break"
+        self.hotkey_cut_selected_files()
 
     def hotkey_paste(self, event=None):
         """Вставляет элемент из буфера обмена (Ctrl+V)."""
         focused = self.root.focus_get()
-        if isinstance(focused, (tk.Entry, tk.Text, scrolledtext.ScrolledText)):
+        if isinstance(focused, (tk.Entry, ttk.Entry, tk.Text)):
             focused.event_generate("<<Paste>>")
-        else:
-            self.hotkey_paste_files()
+            return "break"
+        if isinstance(focused, ttk.Treeview) and hasattr(focused.winfo_toplevel(), "skyos_app"):
+            app = focused.winfo_toplevel().skyos_app
+            if isinstance(app, FileManagerApp):
+                app.paste_files()
+                return "break"
+        self.hotkey_paste_files()
 
     def hotkey_select_all(self, event=None):
         """Выделяет всё (Ctrl+A)."""
         focused = self.root.focus_get()
-        if isinstance(focused, (tk.Entry, tk.Text, scrolledtext.ScrolledText)):
-            focused.event_generate("<<SelectAll>>")
+        if isinstance(focused, (tk.Entry, ttk.Entry)):
+            focused.selection_range(0, tk.END)
+            return "break"
+        if isinstance(focused, tk.Text):
+            focused.tag_add(tk.SEL, "1.0", "end-1c")
+            return "break"
+
         elif isinstance(focused, tk.Listbox):
             focused.selection_set(0, tk.END)
         elif isinstance(focused, ttk.Treeview):
@@ -1375,7 +1202,7 @@ class SkyOS:
     def hotkey_undo(self, event=None):
         """Отменяет последнее действие (Ctrl+Z)."""
         focused = self.root.focus_get()
-        if isinstance(focused, (tk.Entry, tk.Text, scrolledtext.ScrolledText)):
+        if isinstance(focused, tk.Text):
             try:
                 focused.edit_undo()
             except:
@@ -1384,7 +1211,7 @@ class SkyOS:
     def hotkey_redo(self, event=None):
         """Повторяет отменённое действие (Ctrl+Y)."""
         focused = self.root.focus_get()
-        if isinstance(focused, (tk.Entry, tk.Text, scrolledtext.ScrolledText)):
+        if isinstance(focused, tk.Text):
             try:
                 focused.edit_redo()
             except:
@@ -1392,12 +1219,12 @@ class SkyOS:
 
     def hotkey_save(self, event=None):
         """Сохраняет текущий файл (Ctrl+S)."""
-        for win, btn in self.open_windows:
-            if isinstance(win, tk.Toplevel):
-                if hasattr(win, 'save_file'):
-                    win.save_file()
-                    return
-        self.hotkey_save_as_dialog()
+        focused = self.root.focus_get()
+        if focused:
+            app = getattr(focused.winfo_toplevel(), "skyos_app", None)
+            if hasattr(app, "save_file"):
+                app.save_file()
+                return "break"
 
     def hotkey_open(self, event=None):
         """Открывает файл (Ctrl+O)."""
@@ -1414,9 +1241,16 @@ class SkyOS:
     def hotkey_find(self, event=None):
         """Открывает поиск (Ctrl+F)."""
         focused = self.root.focus_get()
-        if isinstance(focused, (tk.Text, scrolledtext.ScrolledText)):
-            if hasattr(focused, 'master') and hasattr(focused.master, 'search'):
-                focused.master.search()
+        if isinstance(focused, tk.Text) and focused.winfo_toplevel() != self.root:
+            term = simpledialog.askstring("Поиск", "Найти:", parent=focused.winfo_toplevel())
+            if term:
+                start = focused.search(term, "insert", stopindex="end") or focused.search(term, "1.0", stopindex="end")
+                if start:
+                    end = f"{start}+{len(term)}c"
+                    focused.tag_remove("sel", "1.0", "end")
+                    focused.tag_add("sel", start, end)
+                    focused.mark_set("insert", end)
+                    focused.see(start)
         else:
             self.open_file_search()
 
@@ -1441,26 +1275,28 @@ class SkyOS:
         focused = self.root.focus_get()
         while focused:
             if isinstance(focused, tk.Toplevel):
-                focused.destroy()
-                return
-            focused = focused.master
+                app = getattr(focused, "skyos_app", None)
+                (app.close if app else focused.destroy)()
+                return "break"
+
+            focused = getattr(focused, "master", None)
         self.shutdown()
 
     def hotkey_close_tab(self, event=None):
         """Закрывает текущую вкладку (Ctrl+W)."""
         focused = self.root.focus_get()
-        if hasattr(focused, 'close_tab'):
-            focused.close_tab()
+        if focused:
+            app = getattr(focused.winfo_toplevel(), "skyos_app", None)
+            if app:
+                app.close()
+                return "break"
 
     def hotkey_switch_window(self, event=None):
         """Переключается между окнами (Alt+Tab)."""
         if not self.open_windows:
             return
-        if not hasattr(self, '_window_switch_index'):
-            self._window_switch_index = 0
-        else:
-            self._window_switch_index = (self._window_switch_index + 1) % len(self.open_windows)
-        win, btn = self.open_windows[self._window_switch_index]
+        self._window_switch_index = (getattr(self, "_window_switch_index", -1) + 1) % len(self.open_windows)
+        win, _ = self.open_windows[self._window_switch_index]
         self.raise_window(win)
 
     def hotkey_open_task_manager(self, event=None):
@@ -1505,8 +1341,8 @@ class SkyOS:
         focused = self.root.focus_get()
         if isinstance(focused, ttk.Treeview):
             selected = focused.selection()
-            if selected and hasattr(focused.master, 'rename_file'):
-                focused.master.rename_file()
+            if selected and hasattr(focused.winfo_toplevel().skyos_app, 'rename_file'):
+                focused.winfo_toplevel().skyos_app.rename_file()
 
     def hotkey_search(self, event=None):
         """Открывает поиск файлов (F3)."""
@@ -1515,34 +1351,34 @@ class SkyOS:
     def hotkey_refresh(self, event=None):
         """Обновляет текущее представление (F5)."""
         focused = self.root.focus_get()
-        if isinstance(focused, ttk.Treeview) and hasattr(focused.master, 'refresh_list'):
-            focused.master.refresh_list()
+        if isinstance(focused, ttk.Treeview) and hasattr(focused.winfo_toplevel().skyos_app, 'refresh_list'):
+            focused.winfo_toplevel().skyos_app.refresh_list()
         else:
             self.refresh_desktop_icons()
 
     def hotkey_go_back(self, event=None):
         """Переходит назад (Alt+←)."""
         focused = self.root.focus_get()
-        if isinstance(focused, ttk.Treeview) and hasattr(focused.master, 'go_back'):
-            focused.master.go_back()
+        if isinstance(focused, ttk.Treeview) and hasattr(focused.winfo_toplevel().skyos_app, 'go_back'):
+            focused.winfo_toplevel().skyos_app.go_back()
 
     def hotkey_go_forward(self, event=None):
         """Переходит вперёд (Alt+→)."""
         focused = self.root.focus_get()
-        if isinstance(focused, ttk.Treeview) and hasattr(focused.master, 'go_forward'):
-            focused.master.go_forward()
+        if isinstance(focused, ttk.Treeview) and hasattr(focused.winfo_toplevel().skyos_app, 'go_forward'):
+            focused.winfo_toplevel().skyos_app.go_forward()
 
     def hotkey_go_up(self, event=None):
         """Переходит на уровень выше (Alt+↑)."""
         focused = self.root.focus_get()
-        if isinstance(focused, ttk.Treeview) and hasattr(focused.master, 'go_up'):
-            focused.master.go_up()
+        if isinstance(focused, ttk.Treeview) and hasattr(focused.winfo_toplevel().skyos_app, 'go_up'):
+            focused.winfo_toplevel().skyos_app.go_up()
 
     def hotkey_go_home(self, event=None):
         """Переходит в домашнюю директорию (Alt+Home)."""
         focused = self.root.focus_get()
-        if isinstance(focused, ttk.Treeview) and hasattr(focused.master, 'go_home'):
-            focused.master.go_home()
+        if isinstance(focused, ttk.Treeview) and hasattr(focused.winfo_toplevel().skyos_app, 'go_home'):
+            focused.winfo_toplevel().skyos_app.go_home()
 
     def hotkey_copy_selected_files(self):
         """Копирует выделенные файлы."""
@@ -1552,8 +1388,8 @@ class SkyOS:
                 messagebox.showinfo("Копирование", f"Файл скопирован: {os.path.basename(icon.full_path)}")
                 return
         focused = self.root.focus_get()
-        if isinstance(focused, ttk.Treeview) and hasattr(focused.master, 'copy_files'):
-            focused.master.copy_files()
+        if isinstance(focused, ttk.Treeview) and hasattr(focused.winfo_toplevel().skyos_app, 'copy_files'):
+            focused.winfo_toplevel().skyos_app.copy_files()
 
     def hotkey_cut_selected_files(self):
         """Вырезает выделенные файлы."""
@@ -1563,8 +1399,8 @@ class SkyOS:
                 messagebox.showinfo("Вырезание", f"Файл вырезан: {os.path.basename(icon.full_path)}")
                 return
         focused = self.root.focus_get()
-        if isinstance(focused, ttk.Treeview) and hasattr(focused.master, 'cut_files'):
-            focused.master.cut_files()
+        if isinstance(focused, ttk.Treeview) and hasattr(focused.winfo_toplevel().skyos_app, 'cut_files'):
+            focused.winfo_toplevel().skyos_app.cut_files()
 
     def hotkey_paste_files(self):
         """Вставляет файлы из буфера обмена."""
@@ -1572,20 +1408,11 @@ class SkyOS:
             self.paste_files()
 
     def hotkey_save_as_dialog(self):
-        """Открывает диалог сохранения файла."""
-        filename = filedialog.asksaveasfilename(
-            initialdir=self.DOCUMENTS_DIR,
-            defaultextension=".txt",
-            filetypes=[("Text files", "*.txt"), ("All files", "*.*")]
-        )
-        if filename:
-            with open(filename, 'w') as f:
-                f.write("")
-            messagebox.showinfo("Сохранено", f"Файл создан: {filename}")
+        self.open_editor()
 
     def show_desktop(self, event=None):
         """Показывает рабочий стол (Win+D)."""
-        for win, btn in self.open_windows:
+        for win, _ in self.open_windows:
             if isinstance(win, tk.Toplevel):
                 win.iconify()
             elif isinstance(win, dict) and 'qt_window' in win:
@@ -1595,6 +1422,9 @@ class SkyOS:
         """Открывает диалог 'Выполнить' (Win+R)."""
         cmd = simpledialog.askstring("Выполнить", "Введите команду:")
         if cmd:
+            if cmd.strip().lower() == "skylauncher":
+                self.open_skylauncher()
+                return
             try:
                 subprocess.Popen(cmd, shell=True)
             except Exception as e:
@@ -1635,13 +1465,13 @@ class SkyOS:
 
     def minimize_all(self, event=None):
         """Сворачивает все окна (Win+M)."""
-        for win, btn in self.open_windows:
+        for win, _ in self.open_windows:
             if isinstance(win, tk.Toplevel):
                 win.iconify()
 
     def restore_all(self, event=None):
         """Восстанавливает все окна (Win+Shift+M)."""
-        for win, btn in self.open_windows:
+        for win, _ in self.open_windows:
             if isinstance(win, tk.Toplevel):
                 win.deiconify()
 
@@ -1652,7 +1482,7 @@ class SkyOS:
     def task_view(self, event=None):
         """Открывает представление задач (Win+Tab)."""
         windows = []
-        for win, btn in self.open_windows:
+        for win, _ in self.open_windows:
             if isinstance(win, tk.Toplevel):
                 windows.append(win.title())
         if windows:
@@ -1744,7 +1574,7 @@ class SkyOS:
             messagebox.showerror("Ошибка", "PIL не установлен")
             return
         active = None
-        for win, btn in self.open_windows:
+        for win, _ in self.open_windows:
             if isinstance(win, tk.Toplevel):
                 try:
                     if win.focus_displayof():
@@ -1886,14 +1716,12 @@ class SkyOS:
             ic.destroy()
         self.desktop_icons.clear()
         self.create_desktop_icons()
-        self.create_hud_widget()
-        self.load_sticky_notes()
 
     def create_desktop(self):
         self.desktop_canvas = tk.Canvas(self.root, highlightthickness=0, bg=self.COLORS["desktop_bg"])
         self.desktop_canvas.pack(fill=tk.BOTH, expand=True)
         self.desktop_canvas.bind("<Button-3>", self.show_desktop_context_menu)
-        self.desktop_canvas.bind("<Button-1>", lambda e: self.root.lower() if os.name != "nt" else None)
+        self.desktop_canvas.bind("<Button-1>", self.hide_start_menu)
         # Если используете лейбл с обоями, добавьте и ему:
         if self.wallpaper_label:
             self.wallpaper_label.bind("<Button-3>", self.show_desktop_context_menu)
@@ -1930,16 +1758,9 @@ class SkyOS:
             cw = 1024
         cols = max(1, (cw - 40) // w)
 
-        def create_icons_with_delay(i=0):
-            if i < len(all_icons):
-                txt, ic, cmd, fp = all_icons[i]
-                col = i % cols
-                row = i // cols
-                x = x0 + col * w
-                y = y0 + row * h
-                self.create_desktop_icon(x, y, txt, ic, cmd, fp)
-                self.root.after(10, lambda: create_icons_with_delay(i+1))
-        create_icons_with_delay()
+        for i, (txt, ic, cmd, fp) in enumerate(all_icons):
+            row, col = divmod(i, cols)
+            self.create_desktop_icon(x0 + col * w, y0 + row * h, txt, ic, cmd, fp)
 
     def create_desktop_icon(self, x, y, txt, ic, cmd, fp):
         try:
@@ -1951,6 +1772,7 @@ class SkyOS:
             lbl2.pack()
             fr.full_path = fp
             fr.is_system = (fp is None)
+            fr.open_action = cmd
             for widget in (fr, lbl1, lbl2):
                 widget.bind("<Button-1>", lambda e, f=fr: self.start_drag(e, f))
                 widget.bind("<B1-Motion>", lambda e, f=fr: self.on_drag(e, f))
@@ -1962,20 +1784,6 @@ class SkyOS:
             self.desktop_icons.append(fr)
         except:
             pass
-
-    # ---------- Остальные методы (drag & drop, контекстные меню, файловые операции и т.д.) ----------
-    # Здесь должны быть все методы, которые были в вашем исходном классе:
-    # start_drag, on_drag, stop_drag, show_desktop_context_menu, show_icon_context_menu,
-    # create_folder_on_desktop, create_file_on_desktop, open_desktop_item, copy_desktop_item,
-    # cut_desktop_item, delete_desktop_item, rename_desktop_item, show_file_properties,
-    # show_system_icon_properties, change_wallpaper_from_menu, format_size, paste_files, set_wallpaper,
-    # create_taskbar, toggle_start_menu, show_start_menu, update_clock, add_window_to_taskbar,
-    # raise_window, remove_window_from_taskbar, shutdown, register_process, unregister_process,
-    # open_file_manager, open_terminal, open_calculator, open_editor, open_image_viewer, open_music_player,
-    # open_browser, open_download_manager, open_antivirus, open_task_manager, open_clock, open_camera,
-    # open_recorder, open_app_manager, open_trash_manager, open_calendar, open_paint, open_settings,
-    # open_about, open_vpn, open_exe_launcher, run_sop_app
-    # Они не изменены по сравнению с вашей версией, поэтому здесь не дублируются.
 
     def start_drag(self, e, fr):
         self.drag_data["item"] = fr
@@ -1993,6 +1801,22 @@ class SkyOS:
 
     def stop_drag(self, e, fr):
         self.drag_data["item"] = None
+
+    def post_ui(self, callback, *args):
+        """Фоновый поток отправляет событие в очередь. Tk вызывается из mainloop."""
+        self.callbacks.put((callback, args))
+
+    def _dispatch_callbacks(self):
+        for _ in range(64):
+            try:
+                callback, args = self.callbacks.get_nowait()
+            except queue.Empty:
+                break
+            try:
+                callback(*args)
+            except Exception:
+                traceback.print_exc()
+        self.root.after(50, self._dispatch_callbacks)
 
     def register_process(self, proc):
         """Добавляет процесс в список дочерних."""
@@ -2075,7 +1899,7 @@ class SkyOS:
     def show_icon_context_menu(self, e, fr):
         m = tk.Menu(self.root, tearoff=0, bg=self.COLORS["bg"], fg=self.COLORS["fg"])
         if fr.is_system:
-            m.add_command(label="Открыть", command=lambda: self.open_file_manager() if fr.full_path is None else None)
+            m.add_command(label="Открыть", command=fr.open_action)
             m.add_command(label="Свойства", command=lambda: self.show_system_icon_properties(fr))
         else:
             m.add_command(label="Открыть", command=lambda: self.open_desktop_item(fr.full_path))
@@ -2098,7 +1922,7 @@ class SkyOS:
 
     def create_folder_on_desktop(self):
         name = simpledialog.askstring("Создать папку", "Имя папки:")
-        if name:
+        if name and Path(name).name == name and name not in (".", ".."):
             path = os.path.join(self.DESKTOP_DIR, name)
             try:
                 os.mkdir(path)
@@ -2110,10 +1934,10 @@ class SkyOS:
 
     def create_file_on_desktop(self):
         name = simpledialog.askstring("Создать файл", "Имя файла (с расширением):")
-        if name:
+        if name and Path(name).name == name and name not in (".", ".."):
             path = os.path.join(self.DESKTOP_DIR, name)
             try:
-                with open(path, 'w') as f:
+                with open(path, "x", encoding="utf-8") as f:
                     f.write("")
                 self.refresh_desktop_icons()
                 play_sound("success")
@@ -2158,9 +1982,11 @@ class SkyOS:
         old = fr.full_path
         old_name = os.path.basename(old)
         new_name = simpledialog.askstring("Переименовать", "Новое имя:", initialvalue=old_name)
-        if new_name and new_name != old_name:
+        if new_name and new_name != old_name and Path(new_name).name == new_name and new_name not in (".", ".."):
             new = os.path.join(os.path.dirname(old), new_name)
             try:
+                if os.path.lexists(new):
+                    raise FileExistsError(new)
                 os.rename(old, new)
                 fr.full_path = new
                 for w in fr.winfo_children():
@@ -2304,7 +2130,7 @@ class SkyOS:
                 self.root.bind_all(seq, lambda e, delta=d: self.change_volume_osd(delta))
             except Exception:
                 pass
-        if os.name != "nt":
+        if os.name != "nt" and shutil.which("setxkbmap"):
             subprocess.Popen(["setxkbmap", "-layout", "us,ru", "-option", "grp:alt_shift_toggle,grp:ctrl_shift_toggle"])
         self.window_bar = tk.Frame(self.taskbar, bg=self.COLORS["taskbar_bg"])
         self.window_bar.pack(side=tk.LEFT, fill=tk.X, expand=True)
@@ -2316,7 +2142,7 @@ class SkyOS:
         ent.pack(fill=tk.X, padx=12, pady=12); ent.focus_force()
         lb = tk.Listbox(w, font=("Arial", 10), bg="#111827", fg="#e2e8f0", bd=0, highlightthickness=0)
         lb.pack(fill=tk.BOTH, expand=True, padx=12, pady=(0, 10))
-        apps = [("📁 Файловый менеджер", self.open_file_manager), ("🌐 Веб-браузер", self.open_browser), ("🖥️ Терминал", self.open_terminal), ("🛒 Магазин", self.open_app_store), ("🚀 Запуск .exe", self.open_exe_launcher), ("🎬 Медиаплеер", self.open_media_player), ("📝 Редактор", self.open_editor), ("⚙️ Настройки", self.open_settings), ("🎥 Запись экрана", self.toggle_screen_record), ("🌤️ Погода", self.open_weather), ("📊 Монитор", self.open_system_monitor), ("🔒 VPN", self.open_vpn)]
+        apps = [("🎮 SkyLauncher", self.open_skylauncher), ("📁 Файловый менеджер", self.open_file_manager), ("🌐 Веб-браузер", self.open_browser), ("🖥️ Терминал", self.open_terminal), ("🛒 Магазин", self.open_app_store), ("🚀 Запуск .exe", self.open_exe_launcher), ("🎬 Медиаплеер", self.open_media_player), ("📝 Редактор", self.open_editor), ("⚙️ Настройки", self.open_settings), ("🎥 Запись экрана", self.toggle_screen_record), ("🌤️ Погода", self.open_weather), ("📊 Монитор", self.open_system_monitor), ("🔒 VPN", self.open_vpn)]
         acts = []
         def upd(e=None):
             q = ent.get().strip().lower(); lb.delete(0, tk.END); acts.clear()
@@ -2410,18 +2236,20 @@ class SkyOS:
             res_var.set("".join(secrets.choice(alphabet) for _ in range(16)))
         def copy_p():
             self.root.clipboard_clear(); self.root.clipboard_append(res_var.get())
-            if os.name != "nt": subprocess.Popen(["xclip", "-selection", "clipboard"], stdin=subprocess.PIPE).communicate(res_var.get().encode())
             self.notify("Скопировано", "Пароль в буфере обмена", "Безопасность")
         bf = ttk.Frame(w); bf.pack(pady=5)
         ttk.Button(bf, text="🎲 Сгенерировать (16 симв.)", command=gen).pack(side=tk.LEFT, padx=4)
         ttk.Button(bf, text="📋 Копировать", command=copy_p).pack(side=tk.LEFT, padx=4)
         gen()
 
-    def toggle_start_menu(self):
-        if hasattr(self, 'start_menu') and self.start_menu_visible:
-            self.root.unbind_all("<MouseWheel>"); self.root.unbind_all("<Button-4>"); self.root.unbind_all("<Button-5>")
+    def hide_start_menu(self, event=None):
+        if self.start_menu_visible:
             self.start_menu.destroy()
             self.start_menu_visible = False
+
+    def toggle_start_menu(self):
+        if self.start_menu_visible:
+            self.hide_start_menu()
         else:
             self.show_start_menu()
 
@@ -2445,12 +2273,15 @@ class SkyOS:
                 else:
                     delta = 1
                 canvas.yview_scroll(delta * 3, "units")
-        self.root.bind_all("<MouseWheel>", _on_wheel)
-        self.root.bind_all("<Button-4>", _on_wheel)
-        self.root.bind_all("<Button-5>", _on_wheel)
+        def bind_scroll(widget):
+            for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+                widget.bind(sequence, _on_wheel)
+        for widget in (self.start_menu, inner, canvas):
+            bind_scroll(widget)
         apps = [
             ("📁 Файловый менеджер", self.open_file_manager),
             ("🖥️ Терминал", self.open_terminal),
+            ("🎮 SkyLauncher", self.open_skylauncher),
             ("🧮 Калькулятор", self.open_calculator),
             ("📝 Текстовый редактор", self.open_editor),
             ("🖼️ Просмотр изображений", self.open_image_viewer),
@@ -2484,7 +2315,9 @@ class SkyOS:
                             fg=self.COLORS["button_fg"], relief=tk.FLAT, anchor=tk.W,
                             command=lambda c=cmd: [self.toggle_start_menu(), c()])
             btn.pack(fill=tk.X, padx=5, pady=2)
+            bind_scroll(btn)
         self.start_menu_visible = True
+        self.start_menu.lift()
 
     def _poll_clipboard(self):
         try:
@@ -2504,7 +2337,6 @@ class SkyOS:
             if lb.curselection():
                 val = self.clip_history[lb.curselection()[0]]
                 self.root.clipboard_clear(); self.root.clipboard_append(val)
-                if os.name != "nt": subprocess.Popen(["xclip", "-selection", "clipboard"], stdin=subprocess.PIPE).communicate(val.encode())
                 self.notify("Скопировано", val[:40], "Буфер"); w.destroy()
         lb.bind("<Double-Button-1>", copy_sel)
         tk.Button(w, text="Скопировать выбранное", command=copy_sel, bg=self.COLORS["button_bg"], fg=self.COLORS["button_fg"]).pack(pady=5)
@@ -2519,8 +2351,8 @@ class SkyOS:
             self.notify("Запись завершена", "Видео сохранено на рабочий стол", "Экран")
         else:
             if not shutil.which("ffmpeg"):
-                os.system("sudo apt-get update && sudo apt-get install -y ffmpeg >/dev/null 2>&1 &")
-                messagebox.showinfo("Установка", "Устанавливается ffmpeg (подождите 15 сек и нажмите снова)"); return
+                messagebox.showinfo("Запись экрана", "Для записи экрана установите пакет ffmpeg.")
+                return
             out = os.path.join(self.DESKTOP_DIR, f"rec_{datetime.now().strftime('%H%M%S')}.mp4")
             sz = f"{self.root.winfo_width()}x{self.root.winfo_height()}"
             self._rec_proc = subprocess.Popen(["ffmpeg", "-y", "-video_size", sz, "-framerate", "20", "-f", "x11grab", "-i", ":0.0", out], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -2529,7 +2361,14 @@ class SkyOS:
     def take_quick_shot(self):
         fn = os.path.join(self.DESKTOP_DIR, f"shot_{datetime.now().strftime('%H%M%S')}.png")
         if os.name != "nt":
-            os.system(f"scrot '{fn}' >/dev/null 2>&1 || import -window root '{fn}' >/dev/null 2>&1")
+            if not shutil.which("scrot"):
+                messagebox.showerror("Скриншот", "Установите scrot для создания снимков экрана.")
+                return
+            try:
+                subprocess.run(["scrot", fn], timeout=5, check=True)
+            except (OSError, subprocess.SubprocessError) as error:
+                messagebox.showerror("Скриншот", str(error))
+                return
         elif self.PIL_AVAILABLE:
             ImageGrab.grab().save(fn)
         if os.path.exists(fn):
@@ -2580,7 +2419,7 @@ class SkyOS:
     def sync_keyboard_layout(self):
         try:
             if os.name != "nt":
-                out = subprocess.check_output(["xset", "-q"], text=True, stderr=subprocess.DEVNULL)
+                out = subprocess.check_output(["xset", "-q"], text=True, stderr=subprocess.DEVNULL, timeout=1)
                 for line in out.splitlines():
                     if "LED mask:" in line:
                         mask = int(line.split("LED mask:")[1].strip().split()[0], 16)
@@ -2658,7 +2497,8 @@ class SkyOS:
         self.lang_btn.config(text=self.current_lang)
         if os.name != "nt":
             layout = "ru,us" if self.current_lang == "RU" else "us,ru"
-            subprocess.Popen(["setxkbmap", "-layout", layout, "-option", "grp:alt_shift_toggle,grp:ctrl_shift_toggle"])
+            if shutil.which("setxkbmap"):
+                subprocess.Popen(["setxkbmap", "-layout", layout, "-option", "grp:alt_shift_toggle,grp:ctrl_shift_toggle"])
 
     def update_clock(self):
         now = datetime.now().strftime("%H:%M:%S")
@@ -2681,7 +2521,9 @@ class SkyOS:
 
     def raise_window(self, win):
         """Поднимает окно (Tkinter или Qt)."""
-        if isinstance(win, dict) and 'qt_window' in win:
+        if isinstance(win, dict) and ("browser_app" in win or "weather_app" in win):
+            self.window_manager.toggle_window(win)
+        elif isinstance(win, dict) and 'qt_window' in win:
             qt_win = win['qt_window']
             # Если окно свёрнуто, разворачиваем
             if qt_win.isMinimized():
@@ -2703,14 +2545,17 @@ class SkyOS:
         if messagebox.askokcancel('Перезагрузка', 'Перезагрузить SkyOS?'):
             self.save_settings()
             self.save_exclusions()
-            subprocess.Popen([sys.executable] + sys.argv + ["--restarted"]); self.root.destroy(); sys.exit(0)
+            argv = [sys.executable] + ([] if getattr(sys, "frozen", False) else [str(Path(__file__).resolve())])
+            subprocess.Popen(argv + ["--restarted"])
+            self.root.destroy()
+            sys.exit(0)
 
     def shutdown(self):
         if messagebox.askokcancel("Завершение работы", "Вы действительно хотите выйти из SkyOS?"):
             play_sound("shutdown")
             
             # Завершаем все дочерние процессы (например, браузер, .exe приложения)
-            for proc in self.child_processes:
+            for proc in list(self.child_processes):
                 try:
                     if proc.poll() is None:  # процесс ещё жив
                         proc.terminate()
@@ -2719,12 +2564,13 @@ class SkyOS:
                     pass
             
             # Закрываем все окна SkyOS, которые могут иметь свои процессы
-            for win, btn in self.open_windows:
+            for win, _ in list(self.open_windows):
                 if isinstance(win, dict) and 'browser_app' in win:
                     win['browser_app'].close()
                 elif isinstance(win, dict) and 'weather_app' in win and win['weather_app'].process:
                     win['weather_app'].process.terminate()
-                # можно добавить другие типы окон с процессами
+                elif isinstance(win, tk.Toplevel):
+                    win.skyos_app.close()
             
             self.save_settings()
             self.save_exclusions()
@@ -2755,6 +2601,9 @@ class SkyOS:
         ImageViewerApp(self, path)
 
     def open_media_player(self, filepath=None):
+        if self.VLC_PATH is None and os.name != "nt":
+            messagebox.showerror("VLC", "Установите пакеты vlc и python3-vlc.")
+            return
         if self.VLC_PATH is None:
             if messagebox.askyesno("VLC не найден", 
                                 "Для работы медиаплеера требуется VLC.\nУстановить сейчас?"):
@@ -2767,6 +2616,9 @@ class SkyOS:
         MediaPlayerApp(self, filepath)
 
     def open_browser(self):
+        if not self.QT_AVAILABLE:
+            webbrowser.open("https://sky-search-lac.vercel.app/")
+            return
         if self.browser_instance is not None:
             # Если уже есть окно браузера, поднимаем его
             self.raise_window(self.browser_instance.win_ref)
@@ -2784,8 +2636,70 @@ class SkyOS:
     def open_app_store(self):
         AppStoreApp(self)
 
+    def open_skylauncher(self, package=None):
+        if not sys.platform.startswith("linux") or platform.machine().lower() not in ("x86_64", "amd64"):
+            messagebox.showinfo("SkyLauncher", "Эта сборка предназначена для SkyOS на Debian x64.")
+            return
+        if sys.version_info < (3, 11):
+            messagebox.showerror("SkyLauncher", "Нужен Python 3.11 или новее.")
+            return
+        if self.skylauncher_busy:
+            self.notify("SkyLauncher", "Установка уже идёт", "Игры")
+            return
+        if self.skylauncher_process and self.skylauncher_process.poll() is None:
+            if shutil.which("wmctrl"):
+                subprocess.Popen(["wmctrl", "-a", "SkyLauncher"], stderr=subprocess.DEVNULL)
+            return
+        self.skylauncher_busy = True
+        self.notify("SkyLauncher", "Подготовка лаунчера…", "Игры")
+
+        def worker():
+            try:
+                entry = install_skylauncher(self.APPS_DIR, package)
+            except Exception as error:
+                self.post_ui(self._skylauncher_error, str(error))
+            else:
+                self.post_ui(self._launch_skylauncher, entry)
+
+        threading.Thread(target=worker, daemon=True, name="SkyLauncherInstall").start()
+
+    def _skylauncher_error(self, message):
+        self.skylauncher_busy = False
+        messagebox.showerror("SkyLauncher", message, parent=self.root)
+
+    def _launch_skylauncher(self, entry):
+        self.skylauncher_busy = False
+        log = Path(self.APPS_DIR) / "SkyLauncher" / "launcher.log"
+        try:
+            with log.open("wb") as output:
+                proc = subprocess.Popen(
+                    [sys.executable, "-I", "-B", str(entry)], cwd=entry.parent,
+                    stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
+                    start_new_session=True,
+                )
+        except OSError as error:
+            self._skylauncher_error(str(error))
+            return
+        self.skylauncher_process = proc
+        self.register_process(proc)
+
+        def watch():
+            code = proc.poll()
+            if code is None:
+                self.root.after(500, watch)
+                return
+            self.unregister_process(proc)
+            self.skylauncher_process = None
+            if code:
+                self._skylauncher_error(f"Лаунчер завершился с кодом {code}. Журнал: {log}")
+
+        watch()
+
     def open_exe_launcher(self, filepath=None):
         """Запускает лаунчер .exe файлов. Если передан filepath, сразу запускает этот файл."""
+        if filepath and os.name != "nt" and Path(filepath).name.lower() == "skylauncher.exe":
+            self.open_skylauncher()
+            return
         ExeLauncherApp(self, filepath)
 
     def open_antivirus(self):
@@ -2854,6 +2768,8 @@ class AppWindow:
         self.win.geometry(f"{w}x{h}")
         self.win.configure(bg=parent.COLORS["bg"])
         self.win.protocol("WM_DELETE_WINDOW", self.close)
+        self.win.skyos_app = self
+        self.win.bind("<Destroy>", self._on_destroy, add="+")
         self.win.resizable(*resizable)
         parent.add_window_to_taskbar(title, self.win)
         self.center_window()
@@ -2875,6 +2791,16 @@ class AppWindow:
                              foreground=parent.COLORS.get("tree_fg", self.fg), fieldbackground=parent.COLORS.get("tree_bg", self.bg))
         self.style.map('Treeview', background=[('selected', parent.COLORS["select_bg"])])
 
+    def _on_destroy(self, event):
+        if event.widget is self.win:
+            self.parent.remove_window_from_taskbar(self.win)
+
+    def post_ui(self, callback, *args):
+        def dispatch():
+            if self.win.winfo_exists():
+                callback(*args)
+        self.parent.post_ui(dispatch)
+
     def center_window(self):
         self.win.update_idletasks()
         x = self.parent.root.winfo_x() + (self.parent.root.winfo_width() // 2) - (self.win.winfo_width() // 2)
@@ -2882,7 +2808,6 @@ class AppWindow:
         self.win.geometry(f"+{x}+{y}")
 
     def close(self):
-        self.parent.remove_window_from_taskbar(self.win)
         self.win.destroy()
 
 
@@ -2961,23 +2886,31 @@ class FileManagerApp(AppWindow):
                         m.add_command(label=f"💾 {d} ({full})", command=lambda p=full: self.jump_to(p))
         m.post(self.win.winfo_pointerx(), self.win.winfo_pointery())
     def mount_all_usb(self):
-        out = subprocess.check_output(["lsblk", "-rno", "NAME,TYPE,MOUNTPOINT"], text=True)
-        cnt = 0
-        for l in out.splitlines():
-            p = l.split(" ")
-            if len(p) >= 2 and p[1] == "part" and (len(p) < 3 or not p[2]):
-                if subprocess.run(["udisksctl", "mount", "-b", f"/dev/{p[0]}"], capture_output=True).returncode == 0: cnt += 1
-        messagebox.showinfo("Диски", f"Подключено разделов: {cnt}")
+        def mount():
+            try:
+                out = subprocess.check_output(
+                    ["lsblk", "-rno", "NAME,TYPE,MOUNTPOINT"], text=True, timeout=10)
+                count = 0
+                for line in out.splitlines():
+                    parts = line.split()
+                    if len(parts) == 2 and parts[1] == "part":
+                        result = subprocess.run(["udisksctl", "mount", "-b", f"/dev/{parts[0]}"],
+                                                capture_output=True, timeout=20)
+                        count += result.returncode == 0
+                self.post_ui(messagebox.showinfo, "Диски", f"Подключено разделов: {count}")
+            except (OSError, subprocess.SubprocessError) as error:
+                self.post_ui(messagebox.showerror, "Диски", str(error))
+        threading.Thread(target=mount, daemon=True).start()
     def jump_to(self, p):
         self.current_dir = p; self.add_to_history(p); self.refresh_list()
     def new_text_file(self):
         name = simpledialog.askstring("Новый текст", "Имя файла (без расширения):")
-        if name:
+        if name and Path(name).name == name and name not in (".", ".."):
             if not name.endswith('.txt'):
                 name += '.txt'
             path = os.path.join(self.current_dir, name)
             try:
-                with open(path, 'w') as f:
+                with open(path, "x", encoding="utf-8") as f:
                     f.write("")
                 self.refresh_list()
                 play_sound("success")
@@ -3057,6 +2990,9 @@ class FileManagerApp(AppWindow):
                 sname = self.tree.item(self.drag_item, "text")
                 spath = os.path.join(self.drag_source, sname)
                 dpath = os.path.join(tpath, sname)
+                if spath == tpath or os.path.lexists(dpath):
+                    self.drag_item = self.drag_start = None
+                    return
                 try:
                     shutil.move(spath, dpath)
                     self.refresh_list()
@@ -3072,21 +3008,17 @@ class FileManagerApp(AppWindow):
             self.tree.delete(i)
         try:
             items = os.listdir(self.current_dir)
-            dirs = [i for i in items if os.path.isdir(os.path.join(self.current_dir, i))]
-            files = [i for i in items if not os.path.isdir(os.path.join(self.current_dir, i))]
-            dirs.sort(key=str.lower)
-            files.sort(key=str.lower)
-            for d in dirs:
-                fp = os.path.join(self.current_dir, d)
-                mod = datetime.fromtimestamp(os.path.getmtime(fp)).strftime("%Y-%m-%d %H:%M")
-                self.tree.insert("", tk.END, text=d, values=("", mod, "Папка"))
-            for f in files:
-                fp = os.path.join(self.current_dir, f)
-                sz = os.path.getsize(fp)
-                sz_str = self.format_size(sz)
-                mod = datetime.fromtimestamp(os.path.getmtime(fp)).strftime("%Y-%m-%d %H:%M")
-                ext = os.path.splitext(f)[1].lower() if '.' in f else "Файл"
-                self.tree.insert("", tk.END, text=f, values=(sz_str, mod, ext))
+            for name in sorted(items, key=str.casefold):
+                fp = os.path.join(self.current_dir, name)
+                try:
+                    stat = os.stat(fp)
+                except OSError:
+                    continue
+                is_dir = os.path.isdir(fp)
+                mod = datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M")
+                kind = "Папка" if is_dir else os.path.splitext(name)[1].lower() or "Файл"
+                size = "" if is_dir else self.format_size(stat.st_size)
+                self.tree.insert("", tk.END, text=name, values=(size, mod, kind))
             self.address_var.set(self.current_dir)
             self.update_status()
         except Exception as e:
@@ -3164,6 +3096,9 @@ class FileManagerApp(AppWindow):
             self.parent.file_association_manager.open_file(path)
 
     def show_file_context_menu(self, e):
+        row = self.tree.identify_row(e.y)
+        if row and row not in self.tree.selection():
+            self.tree.selection_set(row)
         sel = self.tree.selection()
         if not sel:
             return
@@ -3202,9 +3137,15 @@ class FileManagerApp(AppWindow):
         for p in self.get_selected_paths():
             if p.lower().endswith(".zip"):
                 out = os.path.join(self.current_dir, os.path.splitext(os.path.basename(p))[0])
-                os.makedirs(out, exist_ok=True)
-                with zipfile.ZipFile(p, "r") as z: z.extractall(out)
-        self.refresh_list(); play_sound("success")
+                try:
+                    os.makedirs(out, exist_ok=False)
+                    with zipfile.ZipFile(p, "r") as z:
+                        z.extractall(out)
+                except (OSError, zipfile.BadZipFile, RuntimeError) as error:
+                    messagebox.showerror("Распаковка", str(error))
+                    return
+        self.refresh_list()
+        play_sound("success")
     def copy_files(self):
         p = self.get_selected_paths()
         if p:
@@ -3300,9 +3241,11 @@ class FileManagerApp(AppWindow):
             old = paths[0]
             old_name = os.path.basename(old)
             new_name = simpledialog.askstring("Переименовать", "Новое имя:", initialvalue=old_name)
-            if new_name and new_name != old_name:
+            if new_name and Path(new_name).name == new_name and new_name not in (".", ".."):
                 new = os.path.join(self.current_dir, new_name)
                 try:
+                    if os.path.lexists(new):
+                        raise FileExistsError(new)
                     os.rename(old, new)
                     self.refresh_list()
                     play_sound("success")
@@ -3312,7 +3255,7 @@ class FileManagerApp(AppWindow):
 
     def new_folder(self):
         name = simpledialog.askstring("Новая папка", "Имя папки:")
-        if name:
+        if name and Path(name).name == name and name not in (".", ".."):
             path = os.path.join(self.current_dir, name)
             try:
                 os.mkdir(path)
@@ -3354,6 +3297,7 @@ class AppStoreApp(AppWindow):
 
         ttk.Button(toolbar, text="Обновить", command=self.load_apps).pack(side=tk.LEFT, padx=2)
         ttk.Button(toolbar, text="Установить", command=self.install_selected).pack(side=tk.LEFT, padx=2)
+        ttk.Button(toolbar, text="🎮 SkyLauncher", command=self.parent.open_skylauncher).pack(side=tk.LEFT, padx=2)
 
         self.progress = ttk.Progressbar(toolbar, mode='indeterminate')
         self.progress.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=5)
@@ -3403,13 +3347,13 @@ class AppStoreApp(AppWindow):
                                     'type': 'exe' if name.lower().endswith('.exe') else 'zip'
                                 })
                     self.apps_list = files
-                    self.win.after(0, self.update_tree)
+                    self.post_ui(self.update_tree)
                 else:
-                    self.win.after(0, lambda: self.status.config(text=f"Ошибка загрузки: HTTP {response.status_code}"))
+                    self.post_ui(lambda: self.status.config(text=f"Ошибка загрузки: HTTP {response.status_code}"))
             except Exception as e:
-                self.win.after(0, lambda: self.status.config(text=f"Ошибка: {str(e)}"))
+                self.post_ui(self.status.config, {"text": f"Ошибка: {e}"})
             finally:
-                self.win.after(0, self.progress.stop)
+                self.post_ui(self.progress.stop)
 
         threading.Thread(target=fetch, daemon=True).start()
 
@@ -3444,51 +3388,33 @@ class AppStoreApp(AppWindow):
     def download_and_install(self, app):
         try:
             import requests
-            response = requests.get(app['download_url'], stream=True)
-            if response.status_code != 200:
-                self.win.after(0, lambda: self.status.config(text=f"Ошибка загрузки {app['name']}"))
-                self.win.after(0, self.progress.stop)
-                return
-
-            # Сохраняем во временную папку
-            temp_dir = tempfile.mkdtemp(prefix="skyos_install_")
-            file_path = os.path.join(temp_dir, app['name'])
-            with open(file_path, 'wb') as f:
-                for chunk in response.iter_content(chunk_size=8192):
-                    f.write(chunk)
-
-            # Обработка в зависимости от типа
-            if app['type'] == 'zip':
-                # Распаковываем в папку с именем приложения (без .zip)
-                base_name = os.path.splitext(app['name'])[0]
-                extract_to = os.path.join(self.install_dir, base_name)
-                os.makedirs(extract_to, exist_ok=True)
-                with zipfile.ZipFile(file_path, 'r') as zipf:
-                    zipf.extractall(extract_to)
-                # После распаковки удаляем временный архив (оставим, но можно удалить)
-                # os.remove(file_path)
-                final_path = extract_to
-            else:  # .exe
-                # Просто перемещаем .exe в папку приложений
-                dest_path = os.path.join(self.install_dir, app['name'])
-                shutil.move(file_path, dest_path)
-                final_path = dest_path
-
-            # Удаляем временную папку (только если там ничего не осталось)
-            try:
-                shutil.rmtree(temp_dir)
-            except:
-                pass
-
-            self.win.after(0, lambda: self.status.config(text=f"Установка завершена: {app['name']}"))
-            play_sound("success")
-            # Можно добавить сообщение
-            messagebox.showinfo("Успех", f"Приложение {app['name']} установлено в папку\n{final_path}")
-        except Exception as e:
-            self.win.after(0, lambda: self.status.config(text=f"Ошибка установки: {str(e)}"))
-            play_sound("error")
+            filename = os.path.basename(app["name"])
+            if filename in ("", ".", ".."):
+                raise ValueError("Недопустимое имя приложения.")
+            with tempfile.TemporaryDirectory(prefix=".skyos-install-", dir=self.install_dir) as tmp:
+                file_path = Path(tmp) / filename
+                with requests.get(app["download_url"], stream=True, timeout=(10, 30)) as response:
+                    response.raise_for_status()
+                    with file_path.open("wb") as stream:
+                        for chunk in response.iter_content(chunk_size=65536):
+                            stream.write(chunk)
+                if app["type"] == "zip":
+                    final_path = Path(self.install_dir) / file_path.stem
+                    if final_path.exists():
+                        raise FileExistsError(f"Приложение уже установлено: {final_path}")
+                    stage = Path(tmp) / "app"
+                    with zipfile.ZipFile(file_path) as archive:
+                        archive.extractall(stage)
+                    stage.rename(final_path)
+                else:
+                    final_path = Path(self.install_dir) / filename
+                    file_path.replace(final_path)
+            self.post_ui(self.status.config, {"text": f"Установка завершена: {filename}"})
+            self.post_ui(messagebox.showinfo, "Успех", f"Приложение установлено в {final_path}")
+        except Exception as error:
+            self.post_ui(self.status.config, {"text": f"Ошибка установки: {error}"})
         finally:
-            self.win.after(0, self.progress.stop)
+            self.post_ui(self.progress.stop)
 
 
 # ==================== Лаунчер .exe с поддержкой ярлыков ====================
@@ -3500,9 +3426,10 @@ class ExeLauncherApp(AppWindow):
         self.store_apps_dir = os.path.join(parent.APPS_DIR, "StoreApps")
         os.makedirs(self.store_apps_dir, exist_ok=True)
         self.current_dir = parent.DOWNLOADS_DIR
-        self.processes = {}          # profile_name -> (proc, profile_dir, display_name)
+        self.processes = parent.exe_processes
         self.create_widgets()
         self.refresh_list()
+        self.update_status()
         # Если передан filepath, автоматически запускаем его через небольшую задержку
         if filepath and os.path.isfile(filepath):
             self.win.after(100, lambda: self.run_exe(os.path.basename(filepath), filepath))
@@ -3520,6 +3447,10 @@ class ExeLauncherApp(AppWindow):
         self.apps_frame = ttk.Frame(self.notebook)
         self.notebook.add(self.apps_frame, text="Мои приложения")
         self.create_apps_widgets()
+        self.running = tk.Listbox(self.win, height=3, bg=self.entry_bg, fg=self.fg)
+        self.running.pack(fill=tk.X, padx=5)
+        self.status = ttk.Label(self.win, text="")
+        self.status.pack(fill=tk.X, padx=5, pady=4)
 
     # ---------- Вкладка "Файловая система" ----------
     def create_fs_widgets(self):
@@ -3565,8 +3496,13 @@ class ExeLauncherApp(AppWindow):
     # ---------- Обновление списков ----------
     def refresh_fs_list(self):
         self.fs_listbox.delete(0, tk.END)
-        if os.path.exists(self.current_dir):
-            for f in os.listdir(self.current_dir):
+        try:
+            files = sorted(os.listdir(self.current_dir), key=str.casefold)
+        except OSError as error:
+            self.status.config(text=str(error))
+            return
+        if files:
+            for f in files:
                 if f.lower().endswith(('.exe', '.lnk')):
                     icon = "🔗" if f.lower().endswith('.lnk') else "📄"
                     self.fs_listbox.insert(tk.END, f"{icon} {f}")
@@ -3578,7 +3514,7 @@ class ExeLauncherApp(AppWindow):
                 full = os.path.join(self.store_apps_dir, item)
                 if os.path.isdir(full):
                     # Папка – распакованный zip
-                    for root, dirs, files in os.walk(full):
+                    for root, _dirs, files in os.walk(full):
                         for f in files:
                             if f.lower().endswith(('.exe', '.lnk')):
                                 icon = "🔗" if f.lower().endswith('.lnk') else "📄"
@@ -3596,8 +3532,8 @@ class ExeLauncherApp(AppWindow):
     # ---------- Вспомогательные методы ----------
     def extract_filename(self, display_name):
         """Убирает иконку из отображаемого имени, возвращает чистый путь."""
-        if display_name and display_name[0] in ('📄', '🔗', '📁'):
-            return display_name[2:].strip()
+        if display_name.startswith(("📄 ", "🔗 ", "📁 ")):
+            return display_name[2:]
         return display_name
 
     def resolve_lnk(self, lnk_path):
@@ -3606,8 +3542,10 @@ class ExeLauncherApp(AppWindow):
             return None
         try:
             result = subprocess.run(
-                ['powershell', '-Command', f'(New-Object -ComObject WScript.Shell).CreateShortcut(\'{lnk_path}\').TargetPath'],
-                capture_output=True, text=True, check=True
+                ["powershell", "-NoProfile", "-Command",
+                 "(New-Object -ComObject WScript.Shell).CreateShortcut('" +
+                 lnk_path.replace("'", "''") + "').TargetPath"],
+                capture_output=True, text=True, check=True, timeout=5
             )
             target = result.stdout.strip()
             if target and os.path.isfile(target):
@@ -3657,58 +3595,69 @@ class ExeLauncherApp(AppWindow):
         self.run_exe(display_name, full_path)
 
     def run_exe(self, display_name, full_path):
-        # Проверка на ярлык
-        if full_path.lower().endswith('.lnk'):
-            target = self.resolve_lnk(full_path)
+        exe = Path(full_path).absolute()
+        if exe.suffix.lower() == ".lnk":
+            target = self.resolve_lnk(str(exe))
             if not target:
-                messagebox.showerror("Ошибка", f"Не удалось разрешить ярлык {full_path}")
+                messagebox.showerror("Ошибка", "Ярлык Windows .lnk нельзя открыть здесь. Выберите сам файл .exe.")
                 return
-            if not target.lower().endswith('.exe'):
-                messagebox.showerror("Ошибка", f"Ярлык ведёт не к .exe файлу: {target}")
-                return
-            # Для профиля используем имя ярлыка (без .lnk)
-            profile_base = os.path.splitext(os.path.basename(self.extract_filename(display_name)))[0]
-            exe_path = target
-        else:
-            profile_base = os.path.splitext(os.path.basename(self.extract_filename(display_name)))[0]
-            exe_path = full_path
-
-        # Проверим, существует ли исполняемый файл
-        if not os.path.isfile(exe_path):
-            messagebox.showerror("Ошибка", f"Исполняемый файл не найден:\n{exe_path}")
+            exe = Path(target)
+        if exe.suffix.lower() != ".exe" or not exe.is_file():
+            messagebox.showerror("Ошибка", f"Исполняемый файл не найден: {exe}")
             return
-
-        # Создаём профиль (уникальное имя)
-        profile_name = self.get_profile_name(profile_base)
-        profile_dir = self.create_sandbox(profile_name)
-        env = self.get_environment(profile_dir)
-
+        if os.name != "nt" and exe.name.lower() == "skylauncher.exe":
+            self.parent.open_skylauncher()
+            return
         try:
-            cmd = [exe_path] if os.name == "nt" else (["wine", exe_path] if shutil.which("wine") else None)
-            if not cmd:
-                messagebox.showerror("Ошибка", "Для запуска .exe в Linux установите Wine")
-                return
-            proc = subprocess.Popen(
-                cmd,
-                env=env,
-                cwd=(os.path.dirname(exe_path) or profile_dir) if os.name != "nt" else profile_dir,
-                shell=(os.name == "nt"),
-                creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
-            )
-            self.processes[profile_name] = (proc, profile_dir, display_name)
-            self.parent.register_process(proc)
-            play_sound("success")
-            self.update_status()
-            threading.Thread(target=self.wait_process, args=(profile_name, proc), daemon=True).start()
-        except Exception as e:
-            play_sound("error")
-            messagebox.showerror("Ошибка", f"Не удалось запустить:\n{str(e)}")
+            if os.name == "nt":
+                profile_name = self.get_profile_name(exe.stem)
+                profile_dir = self.create_sandbox(profile_name)
+                command = [str(exe)]
+                log = Path(profile_dir) / "launch.log"
+            else:
+                wine = shutil.which("wine") or shutil.which("wine64")
+                if not wine and Path("/usr/lib/wine/wine64").is_file():
+                    wine = "/usr/lib/wine/wine64"
+                if not wine:
+                    raise RuntimeError("Установите пакеты wine и wine64 для запуска .exe.")
+                profile_dir = os.path.expanduser("~/.wine")
+                command = [wine, str(exe)]
+                log = Path(self.sandbox_dir) / f"wine-{time.time_ns()}.log"
+            with log.open("wb") as stream:
+                proc = subprocess.Popen(
+                    command, cwd=exe.parent, env=self.get_environment(profile_dir),
+                    stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT,
+                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+                )
+        except (OSError, RuntimeError) as error:
+            messagebox.showerror("Ошибка запуска", str(error))
+            return
+        self.processes[proc.pid] = (proc, str(exe), log)
+        self.parent.register_process(proc)
+        self.parent.root.after(300, self.wait_process, proc)
+        for win, _ in self.parent.open_windows:
+            if isinstance(getattr(win, 'skyos_app', None), ExeLauncherApp):
+                win.skyos_app.update_status()
 
-    def wait_process(self, profile_name, proc):
-        proc.wait()
-        self.win.after(0, lambda: self.processes.pop(profile_name, None))
-        self.win.after(0, self.update_status)
+    def wait_process(self, proc):
+        code = proc.poll()
+        if code is None:
+            self.parent.root.after(350, self.wait_process, proc)
+            return
+        _, path, log = self.processes.pop(proc.pid)
         self.parent.unregister_process(proc)
+        for win, _ in self.parent.open_windows:
+            if isinstance(getattr(win, 'skyos_app', None), ExeLauncherApp):
+                win.skyos_app.update_status()
+        if code and code != -signal.SIGTERM:
+            try:
+                with log.open("rb") as stream:
+                    stream.seek(max(0, log.stat().st_size - 2048))
+                    details = stream.read().decode("utf-8", errors="replace").strip()
+            except OSError:
+                details = ""
+            messagebox.showerror("Ошибка запуска", f"{Path(path).name} завершился с кодом {code}.\n"
+                                 f"Журнал: {log}\n{details[-1000:]}", parent=self.parent.root)
 
     # ---------- Управление профилями ----------
     def get_profile_name(self, base_name):
@@ -3736,10 +3685,8 @@ class ExeLauncherApp(AppWindow):
     def get_environment(self, profile_dir):
         env = os.environ.copy()
         if os.name != "nt":
-            env["WINEDEBUG"] = "-all"
-            env["MESA_GL_VERSION_OVERRIDE"] = "3.3"
-            env["MESA_GLSL_VERSION_OVERRIDE"] = "330"
-            env["WINEPREFIX"] = os.path.expanduser("~/.wine")
+            env.setdefault("WINEPREFIX", profile_dir)
+            env.setdefault("WINEDEBUG", "err+all,warn+module")
             return env
         env["USERPROFILE"] = profile_dir
         env["APPDATA"] = os.path.join(profile_dir, "AppData", "Roaming")
@@ -3752,28 +3699,32 @@ class ExeLauncherApp(AppWindow):
 
     # ---------- Завершение процессов ----------
     def terminate_selected(self):
-        if not self.processes:
-            messagebox.showinfo("Инфо", "Нет запущенных процессов")
+        selected = self.running.curselection()
+        if not selected:
+            messagebox.showinfo("Процессы", "Выберите запущенную программу в нижнем списке.")
             return
-        # Берём последний процесс для простоты (можно улучшить)
-        profile_name = list(self.processes.keys())[-1]
-        proc, _, disp = self.processes[profile_name]
-        try:
-            proc.terminate()
-            play_sound("success")
-        except Exception as e:
-            play_sound("error")
-            messagebox.showerror("Ошибка", f"Не удалось завершить {disp}: {e}")
+        pid = self.running_pids[selected[0]]
+        item = self.processes.get(pid)
+        if item:
+            try:
+                item[0].terminate()
+            except OSError as error:
+                messagebox.showerror("Ошибка", str(error))
 
     def update_status(self):
-        # Можно обновить статусную строку или просто оставить заглушку
-        pass
+        selected = self.running.curselection()
+        pid = self.running_pids[selected[0]] if selected else None
+        self.running.delete(0, tk.END)
+        self.running_pids = list(self.processes)
+        for i, current in enumerate(self.running_pids):
+            _, path, _ = self.processes[current]
+            self.running.insert(tk.END, f"{current} · {path}")
+            if current == pid:
+                self.running.selection_set(i)
+        self.status.config(text=f"Запущено программ: {len(self.processes)}")
 
     def open_store_folder(self):
-        if os.name == 'nt':
-            os.startfile(self.store_apps_dir)
-        else:
-            subprocess.call(['xdg-open', self.store_apps_dir])
+        self.parent.open_file_manager(self.store_apps_dir)
 
     
 # ==================== Менеджер загрузок ====================
@@ -3783,10 +3734,11 @@ class DownloadManagerApp(AppWindow):
         self.downloads_dir = parent.DOWNLOADS_DIR
         self.create_widgets()
         self.refresh_list()
-        self.win.after(2000, self.auto_refresh)  # автообновление
+        self.win.after(2000, self.auto_refresh)
 
     def auto_refresh(self):
-        self.refresh_list()
+        if self.win.winfo_viewable():
+            self.refresh_list()
         self.win.after(2000, self.auto_refresh)
 
     def create_widgets(self):
@@ -3837,8 +3789,9 @@ class DownloadManagerApp(AppWindow):
 
     def refresh_list(self):
         """Обновляет список файлов в папке загрузок."""
-        for item in self.tree.get_children():
-            self.tree.delete(item)
+        previous = self.get_selected_path()
+        y = self.tree.yview()[0]
+        self.tree.delete(*self.tree.get_children())
 
         if not os.path.exists(self.downloads_dir):
             self.status.config(text="Папка загрузок не найдена")
@@ -3848,17 +3801,20 @@ class DownloadManagerApp(AppWindow):
         for f in os.listdir(self.downloads_dir):
             full_path = os.path.join(self.downloads_dir, f)
             if os.path.isfile(full_path):
-                size = os.path.getsize(full_path)
-                mtime = os.path.getmtime(full_path)
-                date_str = datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M")
-                size_str = self.format_size(size)
-                files.append((f, size_str, date_str, full_path))
+                try:
+                    info = os.stat(full_path)
+                except OSError:
+                    continue
+                date_str = datetime.fromtimestamp(info.st_mtime).strftime("%Y-%m-%d %H:%M")
+                files.append((f, self.format_size(info.st_size), date_str, full_path, info.st_mtime))
 
         # Сортируем по дате (сначала новые)
-        files.sort(key=lambda x: os.path.getmtime(x[3]), reverse=True)
-
+        files.sort(key=lambda x: x[4], reverse=True)
         for f in files:
-            self.tree.insert('', tk.END, values=f)
+            row = self.tree.insert("", tk.END, values=f[:4])
+            if f[3] == previous:
+                self.tree.selection_set(row)
+        self.tree.yview_moveto(y)
 
         self.status.config(text=f"Всего файлов: {len(files)}")
 
@@ -3871,10 +3827,7 @@ class DownloadManagerApp(AppWindow):
 
     def open_downloads_folder(self):
         """Открывает папку загрузок в системном проводнике."""
-        if os.name == 'nt':
-            os.startfile(self.downloads_dir)
-        else:
-            subprocess.call(['xdg-open', self.downloads_dir])
+        self.parent.open_file_manager(self.downloads_dir)
 
     def import_file(self):
         """Импортирует файл в папку загрузок."""
@@ -3918,24 +3871,14 @@ class DownloadManagerApp(AppWindow):
         path = self.get_selected_path()
         if not path:
             return
-        try:
-            if os.name == 'nt':
-                os.startfile(path)
-            else:
-                subprocess.call(['xdg-open', path])
-        except Exception as e:
-            messagebox.showerror("Ошибка", f"Не удалось открыть файл:\n{e}")
+        self.parent.file_association_manager.open_file(path)
 
     def open_containing_folder(self):
         """Открывает папку, содержащую выбранный файл."""
         path = self.get_selected_path()
         if not path:
             return
-        folder = os.path.dirname(path)
-        if os.name == 'nt':
-            os.startfile(folder)
-        else:
-            subprocess.call(['xdg-open', folder])
+        self.parent.open_file_manager(os.path.dirname(path))
 
     def move_selected(self):
         """Перемещает выбранный файл в другую папку."""
@@ -3995,10 +3938,10 @@ class DownloadManagerApp(AppWindow):
             messagebox.showerror("Ошибка", f"Не удалось удалить файл:\n{e}")
 
     def clear_list(self):
-        """Очищает список (только из представления, файлы не удаляются)."""
-        # Можно реализовать очистку списка загрузок (например, скрыть завершённые)
-        # Но для простоты просто обновим список
-        self.refresh_list()
+        """Очищает только список, не удаляя файлы."""
+
+        self.tree.delete(*self.tree.get_children())
+        self.status.config(text="Список очищен. Файлы сохранены.")
 
     def show_properties(self):
         """Показывает свойства файла."""
@@ -4022,6 +3965,9 @@ class DownloadManagerApp(AppWindow):
         self.open_selected()
 
     def show_context_menu(self, event):
+        row = self.tree.identify_row(event.y)
+        if row:
+            self.tree.selection_set(row)
         selected = self.tree.selection()
         if not selected:
             return
@@ -4169,7 +4115,7 @@ class VPNApp(AppWindow):
                 os.path.join(store_apps, "openvpn", "bin", "openvpn.exe"),
             ]
             # Также ищем рекурсивно, но только при первом вызове (не часто)
-            for root, dirs, files in os.walk(store_apps):
+            for root, _dirs, files in os.walk(store_apps):
                 if "openvpn.exe" in files:
                     candidates.append(os.path.join(root, "openvpn.exe"))
                     break  # нашли первый – достаточно
@@ -4355,8 +4301,8 @@ class VPNApp(AppWindow):
         username = self.ovpn_username.get().strip()
         password = self.ovpn_password.get().strip()
         if username and password:
-            auth_file = os.path.join(self.vpn_dir, "auth.txt")
-            with open(auth_file, "w") as f:
+            with tempfile.NamedTemporaryFile(mode="w", dir=self.vpn_dir, delete=False) as f:
+                auth_file = f.name
                 f.write(f"{username}\n{password}")
 
         cmd = [self.openvpn_path, '--config', config_path]
@@ -4366,24 +4312,46 @@ class VPNApp(AppWindow):
         try:
             self.current_process = subprocess.Popen(
                 cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
                 creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
             )
             self.status_label.config(text="Подключается (OpenVPN)", foreground="orange")
+            self.parent.register_process(self.current_process)
             play_sound("success")
-            threading.Thread(target=self.monitor_ovpn, daemon=True).start()
+
+            threading.Thread(target=self.monitor_ovpn, args=(self.current_process, auth_file), daemon=True).start()
         except Exception as e:
+            if auth_file:
+                Path(auth_file).unlink(missing_ok=True)
             play_sound("error")
             messagebox.showerror("Ошибка", f"Не удалось запустить OpenVPN: {e}")
 
-    def monitor_ovpn(self):
-        time.sleep(5)
+    def monitor_ovpn(self, proc, auth_file):
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            self.post_ui(self._vpn_status, proc, True)
+            proc.wait()
+        finally:
+            if auth_file:
+                Path(auth_file).unlink(missing_ok=True)
+            self.parent.post_ui(self.parent.unregister_process, proc)
+        self.post_ui(self._vpn_status, proc, False)
+
+    def _vpn_status(self, proc, connected):
+        if self.current_process is not proc:
+            return
+        self.status_label.config(text="OpenVPN запущен" if connected else "OpenVPN завершён",
+                                 foreground="green" if connected else "red")
+        if not connected:
+            self.current_process = None
+        self.update_ip()
+
+    def close(self):
         if self.current_process and self.current_process.poll() is None:
-            self.win.after(0, lambda: self.status_label.config(text="Подключено (OpenVPN)", foreground="green"))
-            self.win.after(0, self.update_ip)
-        else:
-            self.win.after(0, lambda: self.status_label.config(text="Ошибка подключения", foreground="red"))
+            self.current_process.terminate()
+        super().close()
 
     def disconnect_ovpn(self):
         if self.current_process and self.current_process.poll() is None:
@@ -4414,9 +4382,9 @@ class VPNApp(AppWindow):
         try:
             import requests
             ip = requests.get('https://api.ipify.org', timeout=5).text
-            self.win.after(0, lambda: self.ip_label.config(text=f"IP: {ip}"))
+            self.post_ui(lambda: self.ip_label.config(text=f"IP: {ip}"))
         except:
-            self.win.after(0, lambda: self.ip_label.config(text="IP: не определен"))
+            self.post_ui(lambda: self.ip_label.config(text="IP: не определен"))
 
 # ==================== Терминал для разработчиков ====================
 class TerminalApp(AppWindow):
@@ -4427,6 +4395,9 @@ class TerminalApp(AppWindow):
         self.history_index = -1    # текущая позиция в истории (для стрелок)
         self.command_buffer = ""   # буфер для текущей команды при навигации
         self.aliases = {}          # алиасы (можно будет добавить позже)
+        self.process = None
+        self.output_queue = queue.Queue(maxsize=64)
+        self.closed = threading.Event()
         self.create_widgets()
         self.print_banner()
 
@@ -4456,6 +4427,8 @@ class TerminalApp(AppWindow):
         )
         self.input_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
         self.input_entry.bind("<Return>", self.execute_command)
+        self.input_entry.bind("<Control-c>", self.interrupt)
+        self.input_entry.bind("<Control-C>", self.interrupt)
         self.input_entry.bind("<Up>", self.history_up)
         self.input_entry.bind("<Down>", self.history_down)
         self.input_entry.bind("<Tab>", self.auto_complete)
@@ -4473,6 +4446,8 @@ class TerminalApp(AppWindow):
             self.output.tag_config(color, foreground=color)
         else:
             self.output.insert(tk.END, text + "\n")
+        if int(self.output.index("end-1c").split(".")[0]) > 5000:
+            self.output.delete("1.0", "1001.0")
         self.output.see(tk.END)
         self.output.config(state=tk.DISABLED)
 
@@ -4538,7 +4513,7 @@ class TerminalApp(AppWindow):
             "emptytrash", "echo", "clear", "python", "py", "node", "js", "calc",
             "edit", "view", "tasklist", "kill", "exit", "close", "shutdown",
             "restart", "pip", "pip3", "venv", "sysinfo", "mem", "cpu", "disk",
-            "history", "alias"
+            "history", "alias", "skylauncher"
         ]
         return [cmd for cmd in commands if cmd.startswith(prefix)]
 
@@ -4561,6 +4536,9 @@ class TerminalApp(AppWindow):
 
     # ---------- Основной обработчик команд ----------
     def execute_command(self, event=None):
+        if self.process is not None:
+            self.print_output("Команда выполняется. Для остановки нажмите Ctrl+C.")
+            return "break"
         cmd = self.input_entry.get().strip()
         self.input_entry.delete(0, tk.END)
         if not cmd:
@@ -4573,19 +4551,23 @@ class TerminalApp(AppWindow):
         self.print_output(f"SkyOS:{self.current_dir}$ {cmd}", color="#00ff00")
 
         # Разбор команды
+        word, _, rest = cmd.partition(" ")
+        if word.lower() in self.aliases:
+            cmd = self.aliases[word.lower()] + " " + rest
         parts = cmd.split()
         command = parts[0].lower()
         args = parts[1:]
-
-        # Обработка алиасов (если есть)
-        if command in self.aliases:
-            cmd = self.aliases[command] + " " + " ".join(args)
-            parts = cmd.split()
-            command = parts[0].lower()
-            args = parts[1:]
+        if command in ("cd", "mkdir", "rm", "trash", "restore", "edit", "view", "venv"):
+            try:
+                args = shlex.split(cmd, posix=os.name != "nt")[1:]
+            except ValueError as error:
+                self.print_output(str(error), "#ff5555")
+                return "break"
 
         # Встроенные команды
-        if command == "help":
+        if command == "skylauncher":
+            self.parent.open_skylauncher()
+        elif command == "help":
             self.show_help()
         elif command in ("ls", "dir"):
             self.list_directory(args)
@@ -4609,10 +4591,8 @@ class TerminalApp(AppWindow):
             self.output.config(state=tk.NORMAL)
             self.output.delete(1.0, tk.END)
             self.output.config(state=tk.DISABLED)
-        elif command in ("python", "py"):
-            self.run_python(args)
-        elif command in ("node", "js"):
-            self.run_node(args)
+        elif command in ("python", "py", "node", "js"):
+            self.run_language(command, cmd[len(parts[0]):].strip())
         elif command == "calc":
             self.parent.open_calculator()
         elif command == "edit":
@@ -4646,12 +4626,109 @@ class TerminalApp(AppWindow):
         elif command == "alias":
             self.handle_alias(args)
         else:
+            self.run_external(cmd, shell=True)
+        return "break"
+
+    def run_external(self, command, shell=False):
+        if self.process is not None:
+            return
+        try:
+            self.process = subprocess.Popen(
+                command, shell=shell, cwd=self.current_dir, stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                start_new_session=os.name != "nt", creationflags=(
+                    subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
+                ),
+            )
+        except OSError as error:
+            self.print_output(f"Ошибка запуска: {error}", "#ff5555")
+            return
+        self.parent.register_process(self.process)
+        threading.Thread(target=self._read_output, args=(self.process,),
+                         daemon=True, name="SkyOS-Terminal").start()
+        self.win.after(30, self._flush_output)
+
+    def _read_output(self, proc):
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+
+        def send(item):
+            while not self.closed.is_set():
+                try:
+                    self.output_queue.put(item, timeout=0.1)
+                    break
+                except queue.Full:
+                    continue
+
+        try:
+            with proc.stdout:
+                while not self.closed.is_set():
+                    data = proc.stdout.read1(8192)
+                    if not data:
+                        break
+                    send(decoder.decode(data))
+                send(decoder.decode(b"", final=True))
+        except OSError as error:
+            send(str(error))
+        finally:
+            code = proc.wait()
+            self.parent.post_ui(self.parent.unregister_process, proc)
+            send(code)
+
+    def _flush_output(self):
+        chunks = []
+        code = None
+        for _ in range(16):
             try:
-                res = subprocess.run(cmd, shell=True, capture_output=True, text=True, cwd=self.current_dir, timeout=60)
-                if res.stdout: self.print_output(res.stdout.rstrip())
-                if res.stderr: self.print_output(res.stderr.rstrip(), color="#ffaa55")
-            except Exception as ex:
-                self.print_output(f"Ошибка: {ex}", color="#ff5555")
+                item = self.output_queue.get_nowait()
+            except queue.Empty:
+                break
+            if isinstance(item, int):
+                code = item
+                break
+            chunks.append(item)
+        if chunks:
+            self.output.config(state=tk.NORMAL)
+            self.output.insert(tk.END, "".join(chunks))
+            if int(self.output.index("end-1c").split(".")[0]) > 5000:
+                self.output.delete("1.0", "1001.0")
+            if self.output.count("1.0", "end", "chars")[0] > 500000:
+                self.output.delete("1.0", "end-400000c")
+            self.output.see(tk.END)
+            self.output.config(state=tk.DISABLED)
+        if code is None:
+            self.win.after(40, self._flush_output)
+        else:
+            self.process = None
+            if code:
+                self.print_output(f"Код завершения: {code}", "#ffaa55")
+            self.input_entry.focus_set()
+
+    def interrupt(self, event=None):
+        proc = self.process
+        if proc is None:
+            return
+        try:
+            if os.name == "nt":
+                proc.terminate()
+            else:
+                os.killpg(proc.pid, signal.SIGINT)
+        except ProcessLookupError:
+            pass
+        except OSError as error:
+            self.print_output(str(error), "#ff5555")
+        return "break"
+
+    def close(self):
+        self.closed.set()
+        if self.process:
+            try:
+                if os.name == "nt":
+                    self.process.terminate()
+                else:
+                    os.killpg(self.process.pid, signal.SIGTERM)
+            except OSError:
+                pass
+        super().close()
 
     def show_help(self):
         help_text = """Доступные команды:
@@ -4691,6 +4768,8 @@ class TerminalApp(AppWindow):
     alias <имя=команда>    - создать алиас
 
   Прочее:
+    skylauncher            - открыть SkyLauncher
+    Ctrl+C                 - остановить выполняемую команду
     help                   - эта справка
     exit / close           - закрыть терминал
     shutdown               - выключить SkyOS
@@ -4745,22 +4824,22 @@ class TerminalApp(AppWindow):
             self.print_output(f"Ошибка: {ex}", color="#ff5555")
 
     def remove_file(self, args):
-        if not args:
-            self.print_output("Укажите имя файла/папки.", color="#ff5555")
+        if len(args) != 1 or args[0] in (".", "..") or Path(args[0]).name != args[0]:
+            self.print_output("Укажите одно имя файла или папки в текущем каталоге.", "#ff5555")
             return
-        name = args[0]
-        path = os.path.join(self.current_dir, name)
+        path = Path(self.current_dir) / args[0]
+        if not path.exists() and not path.is_symlink():
+            self.print_output("Файл не найден.", "#ff5555")
+            return
+        if not messagebox.askyesno("Удаление", f"Удалить безвозвратно {path.name}?", parent=self.win):
+            return
         try:
-            if os.path.isfile(path):
-                os.remove(path)
-                self.print_output(f"Файл '{name}' удалён.", color="#55ff55")
-            elif os.path.isdir(path):
+            if path.is_symlink() or path.is_file():
+                path.unlink()
+            elif path.is_dir():
                 shutil.rmtree(path)
-                self.print_output(f"Папка '{name}' удалена.", color="#55ff55")
-            else:
-                self.print_output(f"'{name}' не найден.", color="#ff5555")
-        except Exception as ex:
-            self.print_output(f"Ошибка: {ex}", color="#ff5555")
+        except OSError as error:
+            self.print_output(str(error), "#ff5555")
 
     def move_to_trash(self, args):
         if not args:
@@ -4819,159 +4898,55 @@ class TerminalApp(AppWindow):
 
     # ---------- Программирование ----------
     def get_python_cmd(self):
-        for cmd_name in ('python3', 'python', 'py'):
-            p = shutil.which(cmd_name)
-            if p:
-                return [p]
-        return [sys.executable] if sys.executable else None
+        if not getattr(sys, "frozen", False):
+            return [sys.executable]
+        for name in ("python", "python3", "py"):
+            if path := shutil.which(name):
+                return [path]
+        return None
 
-    def run_python(self, args):
-        python_cmd = self.get_python_cmd()
-        if python_cmd is None:
-            self.print_output("Ошибка: Python не найден в системе.", color="#ff5555")
+    def run_language(self, command, text):
+        if not text:
+            self.print_output("Укажите файл или код.", "#ffff55")
             return
-        if args and os.path.isfile(os.path.join(self.current_dir, args[0])):
-            # Запуск скрипта
-            script = os.path.join(self.current_dir, args[0])
-            script_args = args[1:]  # дополнительные аргументы для скрипта
-            full_cmd = python_cmd + [script] + script_args
-            try:
-                res = subprocess.run(full_cmd, capture_output=True, text=True, cwd=self.current_dir)
-                if res.stdout:
-                    self.print_output(res.stdout)
-                if res.stderr:
-                    self.print_output("STDERR: " + res.stderr, color="#ff5555")
-            except Exception as ex:
-                self.print_output(f"Ошибка выполнения: {ex}", color="#ff5555")
-        elif args:
-            # Выполнение кода как строки
-            code = " ".join(args)
-            try:
-                res = subprocess.run(python_cmd + ["-c", code], capture_output=True, text=True, cwd=self.current_dir)
-                if res.stdout:
-                    self.print_output(res.stdout)
-                if res.stderr:
-                    self.print_output("STDERR: " + res.stderr, color="#ff5555")
-            except Exception as ex:
-                self.print_output(f"Ошибка выполнения: {ex}", color="#ff5555")
-        else:
-            # Запуск интерактивной оболочки? Не будем усложнять, просто ошибка
-            self.print_output("Укажите файл или код.", color="#ff5555")
-
-    def run_node(self, args):
-        if not args:
-            self.print_output("Укажите файл или код.", color="#ff5555")
+        python = command in ("python", "py")
+        exe = self.get_python_cmd() if python else ["node"]
+        if not exe:
+            self.print_output("Интерпретатор не найден.", "#ff5555")
             return
-        if os.path.isfile(os.path.join(self.current_dir, args[0])):
-            script = os.path.join(self.current_dir, args[0])
-            script_args = args[1:]
-            try:
-                res = subprocess.run(["node", script] + script_args, capture_output=True, text=True, cwd=self.current_dir)
-                if res.stdout:
-                    self.print_output(res.stdout)
-                if res.stderr:
-                    self.print_output("STDERR: " + res.stderr, color="#ff5555")
-            except FileNotFoundError:
-                self.print_output("Node.js не найден.", color="#ff5555")
-            except Exception as ex:
-                self.print_output(f"Ошибка: {ex}", color="#ff5555")
+        try:
+            args = shlex.split(text, posix=os.name != "nt")
+        except ValueError:
+            args = []
+        if os.name == "nt":
+            args = [arg[1:-1] if len(arg) > 1 and arg[0] == arg[-1] and arg[0] in ('"', "'") else arg
+                    for arg in args]
+        if args and (args[0].startswith("-") or os.path.isfile(os.path.join(self.current_dir, args[0]))):
+            self.run_external(exe + args)
         else:
-            code = " ".join(args)
-            try:
-                res = subprocess.run(["node", "-e", code], capture_output=True, text=True, cwd=self.current_dir)
-                if res.stdout:
-                    self.print_output(res.stdout)
-                if res.stderr:
-                    self.print_output("STDERR: " + res.stderr, color="#ff5555")
-            except FileNotFoundError:
-                self.print_output("Node.js не найден.", color="#ff5555")
-            except Exception as ex:
-                self.print_output(f"Ошибка: {ex}", color="#ff5555")
+            self.run_external(exe + (["-c"] if python else ["-e"]) + [text])
 
     def handle_pip(self, args):
-        python_cmd = self.get_python_cmd()
-        if python_cmd is None:
-            self.print_output("Python не найден. Невозможно использовать pip.", color="#ff5555")
+        command = self.get_python_cmd()
+        if not command or not args or args[0] not in ("install", "uninstall", "list", "freeze"):
+            self.print_output("Использование: pip install/uninstall/list/freeze", "#ffff55")
             return
-        if not args:
-            self.print_output("Использование: pip install/uninstall/list/freeze <пакет>", color="#ffff55")
-            return
-        subcommand = args[0].lower()
-        pip_args = args[1:]
-
-        if subcommand == "install":
-            if not pip_args:
-                self.print_output("Укажите пакет для установки.", color="#ffff55")
-                return
-            package = pip_args[0]
-            self.print_output(f"Установка {package}...", color="#ffff55")
-            try:
-                res = subprocess.run((python_cmd + ["-m", "pip", "install", "-i", "https://skyos-pypi-mirror.onrender.com/simple/", "--trusted-host", "skyos-pypi-mirror.onrender.com", "--break-system-packages"] + pip_args) if os.name != "nt" else (python_cmd + ["-m", "pip", "install", "-i", "https://skyos-pypi-mirror.onrender.com/simple/", "--trusted-host", "skyos-pypi-mirror.onrender.com"] + pip_args), capture_output=True, text=True)
-                if res.returncode == 0:
-                    self.print_output(f"Пакет {package} успешно установлен.", color="#55ff55")
-                else:
-                    self.print_output(f"Ошибка установки:\n{res.stderr}", color="#ff5555")
-            except Exception as ex:
-                self.print_output(f"Ошибка: {ex}", color="#ff5555")
-        elif subcommand == "uninstall":
-            if not pip_args:
-                self.print_output("Укажите пакет для удаления.", color="#ffff55")
-                return
-            package = pip_args[0]
-            self.print_output(f"Удаление {package}...", color="#ffff55")
-            try:
-                res = subprocess.run(python_cmd + ["-m", "pip", "uninstall", "-y", package], capture_output=True, text=True)
-                if res.returncode == 0:
-                    self.print_output(f"Пакет {package} удалён.", color="#55ff55")
-                else:
-                    self.print_output(f"Ошибка:\n{res.stderr}", color="#ff5555")
-            except Exception as ex:
-                self.print_output(f"Ошибка: {ex}", color="#ff5555")
-        elif subcommand == "list":
-            try:
-                res = subprocess.run(python_cmd + ["-m", "pip", "list"], capture_output=True, text=True)
-                self.print_output(res.stdout)
-            except Exception as ex:
-                self.print_output(f"Ошибка: {ex}", color="#ff5555")
-        elif subcommand == "freeze":
-            try:
-                res = subprocess.run(python_cmd + ["-m", "pip", "freeze"], capture_output=True, text=True)
-                self.print_output(res.stdout)
-            except Exception as ex:
-                self.print_output(f"Ошибка: {ex}", color="#ff5555")
-        else:
-            self.print_output(f"Неизвестная подкоманда pip: {subcommand}", color="#ff5555")
+        options = []
+        if args[0] == "install":
+            options = ["-i", MIRROR_URL]
+            if os.name != "nt":
+                options.append("--break-system-packages")
+        elif args[0] == "uninstall":
+            options = ["-y"]
+        self.run_external(command + ["-m", "pip", args[0]] + options + args[1:])
 
     def handle_venv(self, args):
-        if not args:
-            self.print_output("Использование: venv create <имя>  или  venv activate <имя>", color="#ffff55")
+        if len(args) != 2 or args[0] != "create":
+            self.print_output("Создание: venv create <имя>. Для запуска используйте Python из папки окружения.", "#ffff55")
             return
-        subcommand = args[0].lower()
-        if subcommand == "create":
-            if len(args) < 2:
-                self.print_output("Укажите имя виртуального окружения.", color="#ffff55")
-                return
-            venv_name = args[1]
-            venv_path = os.path.join(self.current_dir, venv_name)
-            python_cmd = self.get_python_cmd()
-            if python_cmd is None:
-                self.print_output("Python не найден.", color="#ff5555")
-                return
-            self.print_output(f"Создание виртуального окружения {venv_name}...", color="#ffff55")
-            try:
-                res = subprocess.run(python_cmd + ["-m", "venv", venv_path], capture_output=True, text=True)
-                if res.returncode == 0:
-                    self.print_output(f"Виртуальное окружение создано в {venv_path}", color="#55ff55")
-                    self.print_output(f"Для активации используйте:\n  {venv_path}\\Scripts\\activate (Windows)\n  source {venv_path}/bin/activate (Linux/Mac)", color="#87ceeb")
-                else:
-                    self.print_output(f"Ошибка:\n{res.stderr}", color="#ff5555")
-            except Exception as ex:
-                self.print_output(f"Ошибка: {ex}", color="#ff5555")
-        elif subcommand == "activate":
-            self.print_output("Активация виртуального окружения в терминале SkyOS не поддерживается напрямую.\nИспользуйте команду 'python' с указанием полного пути к интерпретатору из окружения.", color="#ffff55")
-        else:
-            self.print_output(f"Неизвестная подкоманда venv: {subcommand}", color="#ff5555")
-
+        command = self.get_python_cmd()
+        if command:
+            self.run_external(command + ["-m", "venv", args[1]])
     # ---------- Системная информация ----------
     def show_sysinfo(self):
         try:
@@ -4979,8 +4954,7 @@ class TerminalApp(AppWindow):
             uname = os.uname() if hasattr(os, 'uname') else platform.uname()
             boot_time = datetime.fromtimestamp(psutil.boot_time()).strftime("%Y-%m-%d %H:%M:%S")
             info = f"""Система: {uname.system} {uname.release} Имя узла: {uname.node} Версия: {uname.version} Архитектура: {uname.machine} Процессор: {uname.processor if hasattr(uname, 'processor') else 'N/A'} Время запуска: {boot_time} Пользователь: {self.parent.current_user} Python: {sys.version.split()[0]} psutil: установлен"""
-        except:
-            import platform
+        except (ImportError, OSError):
             uname = platform.uname()
             info = f"""Система: {uname.system} {uname.release} Имя узла: {uname.node} Версия: {uname.version} Архитектура: {uname.machine} Процессор: {uname.processor} Пользователь: {self.parent.current_user} Python: {sys.version.split()[0]} psutil: не установлен"""
         self.print_output(info)
@@ -5002,7 +4976,7 @@ class TerminalApp(AppWindow):
     def show_cpu(self):
         try:
             import psutil
-            cpu_percent = psutil.cpu_percent(interval=1)
+            cpu_percent = psutil.cpu_percent(interval=None)
             cpu_count = psutil.cpu_count(logical=True)
             cpu_freq = psutil.cpu_freq()
             freq = f"{cpu_freq.current:.0f} МГц" if cpu_freq else "N/A"
@@ -5034,7 +5008,7 @@ class TerminalApp(AppWindow):
     def show_tasklist(self):
         self.print_output("Запущенные окна SkyOS:")
         if self.parent.open_windows:
-            for win, btn in self.parent.open_windows:
+            for win, _ in self.parent.open_windows:
                 if isinstance(win, tk.Toplevel):
                     self.print_output(f"  {win.title()}")
                 elif isinstance(win, dict) and 'qt_window' in win:
@@ -5048,12 +5022,15 @@ class TerminalApp(AppWindow):
             return
         target = " ".join(args).lower()
         found = False
-        for win, btn in self.parent.open_windows:
+        for win, _ in self.parent.open_windows:
             if isinstance(win, tk.Toplevel):
                 if target in win.title().lower():
-                    self.parent.remove_window_from_taskbar(win)
-                    win.destroy()
-                    self.print_output(f"Окно '{win.title()}' закрыто.", color="#55ff55")
+                    title = win.title()
+                    if win is not self.win:
+                        win.skyos_app.close()
+                    self.print_output(f"Окно '{title}' закрыто.", color="#55ff55")
+                    if win is self.win:
+                        self.close()
                     found = True
                     break
             elif isinstance(win, dict) and 'qt_window' in win:
@@ -5122,7 +5099,7 @@ class WeatherApp:
     def _monitor(self):
         if self.process:
             self.process.join()
-            self.parent.root.after(0, lambda: self.parent.remove_window_from_taskbar(self.win_ref))
+            self.parent.post_ui(self.parent.remove_window_from_taskbar, self.win_ref)
 
     @staticmethod
     def _weather_webview_entry(url):
@@ -5158,8 +5135,6 @@ class SystemMonitorApp(AppWindow):
             self.psutil_available = False
             ttk.Label(self.win, text="Библиотека psutil не установлена.\nУстановите: pip install psutil\n\nОтображение информации будет ограничено.", 
                      foreground="red").pack(pady=20)
-            # Можно добавить простую заглушку
-            self.win.after(1000, self.update_stats_stub)
             return
 
         # Основной фрейм
@@ -5208,11 +5183,16 @@ class SystemMonitorApp(AppWindow):
 
         f = ttk.Frame(mem_frame); f.pack(pady=5)
         ttk.Button(f, text="Применить", command=self.apply_memory_reserve).pack(side=tk.LEFT, padx=4)
-        ttk.Button(f, text="🚀 Очистить ОЗУ", command=lambda: (__import__("gc").collect(), os.system("sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null 2>&1 &") if os.name!="nt" else None, self.status.config(text="✅ ОЗУ и кэш очищены!", foreground="green"))).pack(side=tk.LEFT, padx=4)
+        ttk.Button(f, text="Очистить память SkyOS", command=self.collect_memory).pack(side=tk.LEFT, padx=4)
 
         # Статус
         self.status = ttk.Label(self.win, text="", anchor=tk.W)
         self.status.pack(fill=tk.X)
+
+    def collect_memory(self):
+        import gc
+        count = gc.collect()
+        self.status.config(text=f"Освобождено объектов Python: {count}")
 
     def update_reserve_label(self, val):
         self.reserve_label.config(text=f"{int(float(val))} МБ")
@@ -5256,6 +5236,11 @@ class SystemMonitorApp(AppWindow):
 
         # Сеть
         net = psutil.net_io_counters()
+        if net is None:
+            self.net_sent.config(text="Нет сетевых интерфейсов")
+            self.net_recv.config(text="")
+            self.win.after(1000, self.update_stats)
+            return
         sent_mb = net.bytes_sent / 1024 / 1024
         recv_mb = net.bytes_recv / 1024 / 1024
         self.net_sent.config(text=f"Отправлено: {sent_mb:.1f} МБ")
@@ -5275,9 +5260,7 @@ class SystemMonitorApp(AppWindow):
         self.win.after(1000, self.update_stats)
 
     def update_stats_stub(self):
-        """Заглушка при отсутствии psutil."""
-        self.status.config(text="psutil не установлен. Невозможно отобразить статистику.")
-        self.win.after(5000, self.update_stats_stub)  # повторять каждые 5 сек
+        pass
 
 
 # ==================== Калькулятор ====================
@@ -5324,13 +5307,38 @@ class CalculatorApp(AppWindow):
         for i in range(1, 6):
             self.win.grid_rowconfigure(i, weight=1)
 
+    def evaluate(self):
+        import ast
+        import operator
+        operators = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
+                     ast.Div: operator.truediv, ast.Pow: operator.pow}
+
+        def calculate(node):
+            if isinstance(node, ast.Constant) and type(node.value) in (float, int):
+                return float(node.value)
+            if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+                value = calculate(node.operand)
+                return -value if isinstance(node.op, ast.USub) else value
+            if isinstance(node, ast.BinOp) and type(node.op) in operators:
+                return operators[type(node.op)](calculate(node.left), calculate(node.right))
+            raise ValueError("Недопустимое выражение")
+
+        expression = self.var.get()
+        if len(expression) > 256:
+            raise ValueError("Слишком длинное выражение")
+        value = calculate(ast.parse(expression, mode="eval").body)
+        if isinstance(value, complex):
+            raise ValueError("Комплексное число")
+        return int(value) if value.is_integer() else value
+
     def add(self, val):
-        self.exp += str(val)
+
+        self.exp = self.var.get() + str(val)
         self.var.set(self.exp)
 
     def calc(self):
         try:
-            res = eval(self.exp)
+            res = self.evaluate()
             self.var.set(res)
             self.exp = str(res)
         except:
@@ -5342,12 +5350,12 @@ class CalculatorApp(AppWindow):
         self.var.set("")
 
     def back(self):
-        self.exp = self.exp[:-1]
+        self.exp = self.var.get()[:-1]
         self.var.set(self.exp)
 
     def sqrt(self):
         try:
-            res = eval(self.exp) ** 0.5
+            res = self.evaluate() ** 0.5
             self.var.set(res)
             self.exp = str(res)
         except:
@@ -5439,8 +5447,15 @@ class EditorApp(AppWindow):
     def save_file(self):
         if self.fp:
             try:
-                with open(self.fp, "w", encoding="utf-8") as f:
-                    f.write(self.text.get(1.0, tk.END))
+                destination = Path(self.fp)
+                with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=destination.parent,
+                                                 delete=False) as output:
+                    output.write(self.text.get("1.0", "end-1c"))
+                temp = Path(output.name)
+                if destination.exists():
+                    shutil.copymode(destination, temp)
+                temp.replace(destination)
+
                 play_sound("success")
             except Exception as e:
                 play_sound("error")
@@ -5496,6 +5511,7 @@ class ImageViewerApp(AppWindow):
             self.photo = ImageTk.PhotoImage(self.img)
             if self.image_on_canvas:
                 self.canvas.delete(self.image_on_canvas)
+            self.canvas.update_idletasks()
             self.image_on_canvas = self.canvas.create_image(self.canvas.winfo_width() // 2, self.canvas.winfo_height() // 2, image=self.photo, anchor=tk.CENTER)
             self.canvas.config(scrollregion=self.canvas.bbox(tk.ALL))
 
@@ -5593,6 +5609,7 @@ class MediaPlayerApp(AppWindow):
         self.create_widgets()
         if filepath and os.path.isfile(filepath):
             self.add_to_playlist(filepath)
+            self.load_file(0)
 
     def setup_vlc_paths(self):
         """Настраивает пути для VLC (дублирование для надёжности)."""
@@ -5604,19 +5621,6 @@ class MediaPlayerApp(AppWindow):
             return True
         return False
             
-        for path in possible_paths:
-            if path and os.path.exists(os.path.join(path, "libvlc.dll")):
-                os.environ['PATH'] = path + os.pathsep + os.environ.get('PATH', '')
-                plugins_dir = os.path.join(path, "plugins")
-                if os.path.exists(plugins_dir):
-                    os.environ['VLC_PLUGIN_PATH'] = plugins_dir
-                print(f"VLC найден в: {path}")
-                return True
-        
-        # Если не нашли, показываем инструкцию (но не блокируем)
-        print("VLC не найден, медиаплеер не будет работать")
-        return False
-
     def check_vlc(self):
         """Проверяет доступность VLC."""
         global VLC_PATH  # Добавьте эту строку
@@ -5749,7 +5753,7 @@ class MediaPlayerApp(AppWindow):
             title="Выберите папку с медиафайлами"
         )
         if folder:
-            for root, dirs, files in os.walk(folder):
+            for root, _dirs, files in os.walk(folder):
                 for file in files:
                     if file.lower().endswith(('.mp3', '.wav', '.ogg', '.flac', '.m4a', 
                                               '.mp4', '.avi', '.mkv', '.mov', '.wmv', '.webm', '.flv')):
@@ -5777,7 +5781,11 @@ class MediaPlayerApp(AppWindow):
         self.stop()
         self.current_index = index
         self.current_file = self.playlist[index]
-        
+        if self.player:
+            self.player.release()
+        if self.vlc_instance:
+            self.vlc_instance.release()
+        self.player = self.vlc_instance = None
         ext = os.path.splitext(self.current_file)[1].lower()
         self.is_video = ext in ['.mp4', '.avi', '.mkv', '.mov', '.wmv', '.webm', '.flv']
         
@@ -6022,15 +6030,7 @@ class ShortcutManager:
             messagebox.showerror("Ошибка", f"Цель не существует:\n{target}")
             return False
         
-        try:
-            if os.name == 'nt':
-                os.startfile(target)
-            else:
-                subprocess.call(['xdg-open', target])
-            return True
-        except Exception as e:
-            messagebox.showerror("Ошибка", f"Не удалось открыть цель:\n{e}")
-            return False
+        return self.skyos.file_association_manager.open_file(target)
     
     def get_shortcut_info(self, shortcut_path):
         """Возвращает словарь с данными ярлыка (имя, цель, иконка)."""
@@ -6058,10 +6058,8 @@ class BrowserApp:
         downloads_dir = os.path.normpath(downloads_dir)
         try:
             os.makedirs(downloads_dir, exist_ok=True)
-            test_file = os.path.join(downloads_dir, 'test_write.tmp')
-            with open(test_file, 'w') as f:
-                f.write('test')
-            os.remove(test_file)
+            with tempfile.NamedTemporaryFile(dir=downloads_dir):
+                pass
         except Exception as e:
             fallback = os.path.join(tempfile.gettempdir(), 'SkyOS_Downloads')
             os.makedirs(fallback, exist_ok=True)
@@ -6079,15 +6077,14 @@ class BrowserApp:
             args=(downloads_dir, self.parent.SKYOS_ROOT)
         )
         self.process.start()
-        time.sleep(2)
         self.parent.add_window_to_taskbar(self.window_title, self.win_ref)
         threading.Thread(target=self.monitor_process, daemon=True).start()
 
     def monitor_process(self):
         if self.process:
             self.process.join()
-            self.parent.root.after(0, lambda: self.parent.remove_window_from_taskbar(self.win_ref))
-            self.parent.root.after(0, lambda: self.parent.on_browser_closed(self))
+            self.parent.post_ui(self.parent.remove_window_from_taskbar, self.win_ref)
+            self.parent.post_ui(self.parent.on_browser_closed, self)
 
     def close(self):
         if self.process and self.process.is_alive():
@@ -6096,6 +6093,7 @@ class BrowserApp:
             if self.process.is_alive():
                 self.process.kill()
         self.parent.remove_window_from_taskbar(self.win_ref)
+        self.parent.on_browser_closed(self)
 
     def toggle_window(self):
         """Переключает состояние окна (активирует/разворачивает)."""
@@ -6154,7 +6152,10 @@ class BrowserApp:
                 with open(os.path.join(skyos_root, ".web_notifications.json"), "w", encoding="utf-8") as nf:
                     json.dump({"title": notif.title(), "body": notif.message(), "origin": notif.origin().host()}, nf)
             except Exception: pass
-        profile.setNotificationPresenter(_on_web_notif)
+        try:
+            profile.setNotificationPresenter(_on_web_notif)
+        except (TypeError, AttributeError):
+            print("В этой версии Qt уведомления браузера недоступны.")
         b_data = os.path.join(skyos_root, "BrowserData")
         os.makedirs(b_data, exist_ok=True)
         profile.setPersistentStoragePath(b_data)
@@ -6415,69 +6416,83 @@ class FileSearchApp(AppWindow):
             self.path_var.set(path)
 
     def start_search(self):
-        self.result_listbox.delete(0, tk.END)
-        self.results.clear()
-        self.stop_search = False
+        self.clear_results()
+        root_dir = self.path_var.get().strip()
+        if not os.path.isdir(root_dir):
+            messagebox.showerror("Ошибка", "Указанная папка не существует")
+            return
+        self.stop_search = threading.Event()
         self.progress.start()
         self.status.config(text="Поиск...")
-        self.search_thread = threading.Thread(target=self.search_files, daemon=True)
+        args = (root_dir, self.name_pattern.get().strip(), self.include_subdirs.get(),
+                self.search_folders.get(), self.stop_search)
+        self.search_thread = threading.Thread(target=self.search_files, args=args, daemon=True)
         self.search_thread.start()
 
     def stop_searching(self):
-        self.stop_search = True
+        if self.stop_search:
+            self.stop_search.set()
+        self.progress.stop()
         self.status.config(text="Поиск остановлен пользователем")
 
+    def close(self):
+        if self.stop_search:
+            self.stop_search.set()
+        super().close()
+
     def clear_results(self):
+        if self.stop_search:
+            self.stop_search.set()
+        self.progress.stop()
         self.result_listbox.delete(0, tk.END)
         self.results.clear()
         self.status.config(text="Результаты очищены")
 
-    def search_files(self):
-        root_dir = self.path_var.get().strip()
-        if not os.path.isdir(root_dir):
-            self.win.after(0, lambda: messagebox.showerror("Ошибка", "Указанная папка не существует"))
-            self.win.after(0, self.progress.stop)
-            return
-
-        name_pattern = self.name_pattern.get().strip()
-        subdirs = self.include_subdirs.get()
-        search_folders = self.search_folders.get()
-
+    def search_files(self, root_dir, name_pattern, subdirs, search_folders, cancel):
         if not name_pattern or name_pattern == "*":
             name_pattern = None
 
         count = 0
         for root, dirs, files in os.walk(root_dir):
-            if self.stop_search:
-                break
-
-            if not subdirs and root != root_dir:
+            if cancel.is_set():
+                return
+            if not subdirs:
+                # Обрабатываем текущую папку, но не спускаемся ниже.
+                subfolders = dirs[:]
                 dirs.clear()
-                continue
+            else:
+                subfolders = dirs
 
             # Поиск папок
             if search_folders:
-                for dir_name in dirs:
-                    if self.stop_search:
-                        break
+                for dir_name in subfolders:
+                    if cancel.is_set():
+                        return
                     dir_path = os.path.join(root, dir_name)
                     if name_pattern is None or self.match_pattern(dir_name, name_pattern, False):
                         count += 1
                         display = f"📁 {dir_name}  [{dir_path}]"
-                        self.win.after(0, lambda p=dir_path, d=display, is_dir=True: self.add_result(p, d, is_dir))
+                        self.post_ui(self._search_result, cancel, dir_path, display, True)
 
             # Поиск файлов
             for file in files:
-                if self.stop_search:
-                    break
+                if cancel.is_set():
+                    return
                 file_path = os.path.join(root, file)
                 if name_pattern is None or self.match_pattern(file, name_pattern, False):
+                    try:
+                        size = os.path.getsize(file_path)
+                    except OSError:
+                        continue
                     count += 1
-                    size = os.path.getsize(file_path)
                     display = f"📄 {file}  [{self.format_size(size)}]  {file_path}"
-                    self.win.after(0, lambda p=file_path, d=display, is_dir=False: self.add_result(p, d, is_dir))
+                    self.post_ui(self._search_result, cancel, file_path, display, False)
+        if not cancel.is_set():
+            self.post_ui(self.search_finished, count, cancel)
 
-        self.win.after(0, self.search_finished, count)
+    def _search_result(self, cancel, path, display, is_dir):
+        if not cancel.is_set():
+            self.add_result(path, display, is_dir)
 
     def format_size(self, size):
         for unit in ['Б', 'КБ', 'МБ', 'ГБ']:
@@ -6498,7 +6513,9 @@ class FileSearchApp(AppWindow):
         self.results.append((display, path, is_dir))
         self.result_listbox.insert(tk.END, display)
 
-    def search_finished(self, count):
+    def search_finished(self, count, cancel):
+        if cancel.is_set():
+            return
         self.progress.stop()
         self.status.config(text=f"Поиск завершён. Найдено элементов: {count}")
 
@@ -6522,31 +6539,14 @@ class FileSearchApp(AppWindow):
 
     def open_selected(self, event=None):
         path = self.get_selected_path()
-        is_dir = self.get_selected_is_dir()
-        if not path:
-            return
-        try:
-            if os.name == 'nt':
-                if is_dir:
-                    # Открываем папку в проводнике
-                    os.startfile(path)
-                else:
-                    # Открываем файл
-                    os.startfile(path)
-            else:
-                subprocess.call(['xdg-open', path])
-        except Exception as e:
-            messagebox.showerror("Ошибка", f"Не удалось открыть:\n{e}")
+        if path:
+            self.parent.file_association_manager.open_file(path)
 
     def open_containing_folder(self):
         path = self.get_selected_path()
         if not path:
             return
-        folder = os.path.dirname(path)
-        if os.name == 'nt':
-            os.startfile(folder)
-        else:
-            subprocess.call(['xdg-open', folder])
+        self.parent.open_file_manager(os.path.dirname(path))
 
     def copy_path(self):
         path = self.get_selected_path()
@@ -6622,7 +6622,7 @@ class AntivirusApp(AppWindow):
         dangerous_ext = {'.exe', '.bat', '.cmd', '.vbs', '.ps1', '.js', '.jar', '.dll'}
         found = []
 
-        for root, dirs, files in os.walk(folder):
+        for root, _dirs, files in os.walk(folder):
             for file in files:
                 ext = os.path.splitext(file)[1].lower()
                 if ext in dangerous_ext:
@@ -6689,39 +6689,44 @@ class TaskManagerApp(AppWindow):
             if t is not main_thread:
                 self.tree.insert("", tk.END, text=f"Поток: {t.name}", values=("thread",))
 
-        # Окна SkyOS
-        for win, btn in self.parent.open_windows:
-            if isinstance(win, tk.Toplevel):
-                self.tree.insert("", tk.END, text=f"Окно: {win.title()}", values=("window", win))
-            elif isinstance(win, dict) and 'qt_window' in win:
-                self.tree.insert("", tk.END, text="Окно: Веб-браузер (Qt)", values=("window", win))
+        self.window_rows = {}
+        for win, _ in self.parent.open_windows:
+            title = win.title() if isinstance(win, tk.Toplevel) else (
+                "SkyWeather" if "weather_app" in win else "SkyOS Browser"
+            )
+            row = self.tree.insert("", tk.END, text=f"Окно: {title}", values=("window",))
+            self.window_rows[row] = win
 
         if hasattr(self, "ptree") and psutil:
             self.ptree.delete(*self.ptree.get_children())
-            ps = sorted([(p.info["memory_info"].rss/1048576, p.info["pid"], p.info["name"]) for p in psutil.process_iter(["pid","name","memory_info"])], reverse=True)
+            ps = sorted([(p.info["memory_info"].rss/1048576, p.info["pid"], p.info["name"])
+                         for p in psutil.process_iter(["pid","name","memory_info"])
+                         if p.info["memory_info"]], reverse=True)
             for m, pid, nm in ps[:35]: self.ptree.insert("", tk.END, values=(pid, f"{m:.1f} МБ", nm))
     def kill_selected(self):
         if hasattr(self, "nb") and self.nb.index("current") == 1 and self.ptree.selection() and psutil:
-            psutil.Process(int(self.ptree.item(self.ptree.selection()[0])["values"][0])).terminate()
-            self.win.after(300, self.update_list); return
+            try:
+                psutil.Process(int(self.ptree.item(self.ptree.selection()[0])["values"][0])).terminate()
+            except psutil.Error as error:
+                messagebox.showerror("Процессы", str(error))
+            self.win.after(300, self.update_list)
+            return
         selected = self.tree.selection()
         if not selected:
             return
-        item = self.tree.item(selected[0])
-        if item['values'] and item['values'][0] == 'window':
-            win = item['values'][1]
-            try:
-                if isinstance(win, tk.Toplevel):
-                    self.parent.remove_window_from_taskbar(win)
-                    win.destroy()
-                elif isinstance(win, dict) and 'qt_window' in win:
-                    win['qt_window'].close()
-                self.update_list()
-                play_sound("success")
-            except:
-                play_sound("error")
-        else:
+        win = self.window_rows.get(selected[0])
+        if win is None:
             messagebox.showinfo("Диспетчер задач", "Завершение потоков не поддерживается.")
+        elif win is self.win:
+            self.close()
+        else:
+            if isinstance(win, tk.Toplevel):
+                win.skyos_app.close()
+            elif "browser_app" in win:
+                win["browser_app"].close()
+            elif "weather_app" in win:
+                win["weather_app"].process.terminate()
+            self.update_list()
 
 
 # ==================== Часы с секундомером, таймером и будильником ====================
@@ -6730,12 +6735,12 @@ class ClockApp(AppWindow):
         super().__init__(parent, "Часы", 500, 400)
         self.parent = parent
         self.alarms = []          # список будильников (словари)
-        self.alarm_running = True  # флаг работы потока будильников
         self.stopwatch_running = False
         self.stopwatch_time = 0.0
         self.timer_running = False
         self.timer_remaining = 0
         self.create_widgets()
+        self.load_alarms()
         self.update_clock()
         self.start_alarm_checker()
 
@@ -6818,15 +6823,19 @@ class ClockApp(AppWindow):
         self.stopwatch_start_btn.config(state=tk.DISABLED)
         self.stopwatch_pause_btn.config(state=tk.NORMAL)
         self.stopwatch_reset_btn.config(state=tk.NORMAL)
+        self.stopwatch_start_time = time.monotonic() - self.stopwatch_time
         self.update_stopwatch()
 
     def stopwatch_pause(self):
         self.stopwatch_running = False
+        if getattr(self, "stopwatch_job", None):
+            self.win.after_cancel(self.stopwatch_job)
+            self.stopwatch_job = None
         self.stopwatch_start_btn.config(state=tk.NORMAL)
         self.stopwatch_pause_btn.config(state=tk.DISABLED)
 
     def stopwatch_reset(self):
-        self.stopwatch_running = False
+        self.stopwatch_pause()
         self.stopwatch_time = 0.0
         self.stopwatch_display.config(text=self.format_time(0))
         self.stopwatch_start_btn.config(state=tk.NORMAL)
@@ -6834,9 +6843,9 @@ class ClockApp(AppWindow):
 
     def update_stopwatch(self):
         if self.stopwatch_running:
-            self.stopwatch_time += 0.01
+            self.stopwatch_time = time.monotonic() - self.stopwatch_start_time
             self.stopwatch_display.config(text=self.format_time(self.stopwatch_time))
-            self.win.after(10, self.update_stopwatch)
+            self.stopwatch_job = self.win.after(50, self.update_stopwatch)
 
     # ---------- Вкладка "Таймер" ----------
     def create_timer_tab(self):
@@ -6872,8 +6881,12 @@ class ClockApp(AppWindow):
     def timer_start(self):
         if self.timer_running:
             return
-        mins = int(self.timer_minutes.get())
-        secs = int(self.timer_seconds.get())
+        try:
+            mins = int(self.timer_minutes.get())
+            secs = int(self.timer_seconds.get())
+        except ValueError:
+            messagebox.showerror("Таймер", "Введите минуты и секунды числами.")
+            return
         self.timer_remaining = mins * 60 + secs
         if self.timer_remaining <= 0:
             return
@@ -6883,6 +6896,9 @@ class ClockApp(AppWindow):
 
     def timer_reset(self):
         self.timer_running = False
+        if getattr(self, "timer_job", None):
+            self.win.after_cancel(self.timer_job)
+            self.timer_job = None
         self.timer_remaining = 0
         self.timer_display.config(text="00:00")
         self.timer_start_btn.config(state=tk.NORMAL)
@@ -6901,7 +6917,7 @@ class ClockApp(AppWindow):
         secs = self.timer_remaining % 60
         self.timer_display.config(text=f"{mins:02d}:{secs:02d}")
         self.timer_remaining -= 1
-        self.win.after(1000, self.update_timer)
+        self.timer_job = self.win.after(1000, self.update_timer)
 
     # ---------- Вкладка "Будильник" ----------
     def create_alarm_tab(self):
@@ -6992,38 +7008,32 @@ class ClockApp(AppWindow):
         self.update_alarm_listbox()
 
     def start_alarm_checker(self):
-        """Запускает поток для проверки будильников."""
-        def check():
-            while self.alarm_running:
-                now = datetime.now()
-                current_hour = now.hour
-                current_minute = now.minute
-                for alarm in self.alarms:
-                    if alarm['enabled'] and alarm['hour'] == current_hour and alarm['minute'] == current_minute:
-                        # Сработал будильник
-                        self.win.after(0, lambda: self.trigger_alarm(alarm))
-                        # Отключаем будильник (однократный)
-                        alarm['enabled'] = False
-                        self.win.after(0, self.save_alarms)
-                        self.win.after(0, self.update_alarm_listbox)
-                time.sleep(30)  # проверяем каждые 30 секунд
-        threading.Thread(target=check, daemon=True).start()
+        now = datetime.now()
+        triggered = []
+        for alarm in self.alarms:
+            if alarm["enabled"] and (alarm["hour"], alarm["minute"]) == (now.hour, now.minute):
+                alarm["enabled"] = False
+                triggered.append(alarm)
+        if triggered:
+            self.save_alarms()
+            self.update_alarm_listbox()
+            for alarm in triggered:
+                self.trigger_alarm(alarm)
+        if self.win.winfo_exists():
+            self.win.after(10000, self.start_alarm_checker)
 
     def trigger_alarm(self, alarm):
         play_sound("success")
         messagebox.showinfo("Будильник", f"⏰ Будильник {alarm['hour']:02d}:{alarm['minute']:02d} сработал!")
 
-    def close(self):
-        self.alarm_running = False
-        super().close()
 
 # ==================== Камера ====================
 class CameraApp(AppWindow):
     def __init__(self, parent):
         super().__init__(parent, "Камера", 640, 480)
-        if not CV2_AVAILABLE:
-            messagebox.showerror("Ошибка", "OpenCV не установлен. Камера недоступна.")
-            self.close()
+        if not CV2_AVAILABLE or not PIL_AVAILABLE:
+            messagebox.showerror("Ошибка", "Для камеры нужны OpenCV и Pillow.")
+            super().close()
             return
         self.cap = None
         self.create_widgets()
@@ -7040,18 +7050,23 @@ class CameraApp(AppWindow):
     def start_cam(self):
         import cv2
         self.cap = cv2.VideoCapture(0)
+        if not self.cap.isOpened():
+            messagebox.showerror("Камера", "Устройство камеры недоступно.")
+            self.close()
+            return
         self.update()
 
     def update(self):
         if self.cap and self.cap.isOpened():
             ret, frame = self.cap.read()
             if ret:
+
                 frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                 img = Image.fromarray(frame)
                 imgtk = ImageTk.PhotoImage(img)
                 self.video.imgtk = imgtk
                 self.video.config(image=imgtk)
-            self.win.after(10, self.update)
+            self.win.after(33, self.update)
 
     def snapshot(self):
         if self.cap and self.cap.isOpened():
@@ -7074,12 +7089,17 @@ class RecorderApp(AppWindow):
         super().__init__(parent, "Диктофон", 400, 200)
         if not PYAUDIO_AVAILABLE:
             messagebox.showerror("Ошибка", "PyAudio не установлен. Диктофон недоступен.")
-            self.close()
+            super().close()
             return
         self.recording = False
         self.frames = []
         self.stream = None
-        self.audio = pyaudio.PyAudio()
+        try:
+            self.audio = pyaudio.PyAudio()
+        except OSError as error:
+            messagebox.showerror("Диктофон", str(error))
+            super().close()
+            return
         self.create_widgets()
 
     def create_widgets(self):
@@ -7103,9 +7123,13 @@ class RecorderApp(AppWindow):
         self.frames = []
         self.rec_btn.config(text="Остановить запись")
         self.status.config(text="Запись...")
-        self.stream = self.audio.open(format=pyaudio.paInt16, channels=1, rate=44100, input=True, frames_per_buffer=1024,
-                                      stream_callback=self.callback)
-        self.stream.start_stream()
+        try:
+            self.stream = self.audio.open(format=pyaudio.paInt16, channels=1, rate=44100, input=True,
+                                          frames_per_buffer=1024, stream_callback=self.callback)
+            self.stream.start_stream()
+        except OSError as error:
+            self.stop()
+            messagebox.showerror("Диктофон", str(error))
 
     def callback(self, in_data, frame_count, time_info, status):
         if self.recording:
@@ -7356,6 +7380,7 @@ class FileAssociationManager:
             '.skf': ('SkyForge', self.open_skf_script),
 
             '.exe': ('Запуск .exe', self.open_in_launcher),
+            '.sklnk': ('Ярлык SkyOS', self.skyos.shortcut_manager.open_shortcut),
             
             # Видео (если добавим позже)
             # '.mp4': ('Видеоплеер', self.open_in_video),
@@ -7375,6 +7400,12 @@ class FileAssociationManager:
             messagebox.showerror("Ошибка", f"Файл не найден:\n{filepath}")
             return False
         
+        if os.path.isdir(filepath):
+            self.skyos.open_file_manager(filepath)
+            return True
+        if Path(filepath).name == SKYLAUNCHER_PACKAGE:
+            self.skyos.open_skylauncher(filepath)
+            return True
         ext = os.path.splitext(filepath)[1].lower()
         
         if ext in self.associations:
@@ -7395,8 +7426,8 @@ class FileAssociationManager:
         result = messagebox.askyesnocancel(
             "Неизвестный тип файла",
             f"Файл '{filename}' имеет неизвестное расширение '{ext}'.\n\n"
-            "Хотите открыть его в системном приложении Windows?\n"
-            "Да - открыть в Windows\n"
+            "Открыть в системном приложении?\n"
+            "Да - открыть в системном приложении\n"
             "Нет - открыть в текстовом редакторе SkyOS\n"
             "Отмена - ничего не делать"
         )
@@ -7405,7 +7436,7 @@ class FileAssociationManager:
             return False
         elif result:  # Да - открыть в Windows
             try:
-                os.startfile(filepath) if os.name == 'nt' else subprocess.call(['xdg-open', filepath])
+                os.startfile(filepath) if os.name == 'nt' else subprocess.Popen(['xdg-open', filepath])
                 return True
             except Exception as e:
                 messagebox.showerror("Ошибка", f"Не удалось открыть файл в Windows:\n{e}")
@@ -7433,9 +7464,24 @@ class FileAssociationManager:
                 "v.setUrl(QUrl(sys.argv[1])); w.setCentralWidget(v); w.show(); sys.exit(app.exec())",
                 url, os.path.basename(filepath)])
         else:
-            os.system(f"pdftoppm -png -r 150 '{filepath}' /tmp/sky_pdf_page && ls /tmp/sky_pdf_page*.png | head -n 1")
-            if os.path.exists("/tmp/sky_pdf_page-1.png"):
-                self.skyos.open_image_viewer("/tmp/sky_pdf_page-1.png")
+            def render_pdf():
+                try:
+                    with tempfile.TemporaryDirectory() as folder:
+                        out = Path(folder) / "preview"
+                        subprocess.run(["pdftoppm", "-singlefile", "-png", "-r", "150",
+                                        filepath, str(out)], check=True, timeout=30)
+                        with Image.open(out.with_suffix(".png")) as img:
+                            preview = img.copy()
+                    self.skyos.post_ui(self.show_pdf, preview)
+                except Exception as error:
+                    self.skyos.post_ui(messagebox.showerror, "PDF", str(error))
+            threading.Thread(target=render_pdf, daemon=True).start()
+
+    def show_pdf(self, image):
+        viewer = ImageViewerApp(self.skyos)
+        viewer.img = image
+        viewer.orig = image.copy()
+        viewer.display()
     def open_in_viewer(self, filepath):
         """Открывает изображение в просмотрщике."""
         self.skyos.open_image_viewer(filepath)
@@ -7449,8 +7495,7 @@ class FileAssociationManager:
         term = TerminalApp(self.skyos)
         term.current_dir = os.path.dirname(filepath)
         term.prompt_label.config(text=f"SkyOS:{term.current_dir}$ ")
-        term.input_entry.insert(0, f'python -m skyforge "{os.path.basename(filepath)}"')
-        term.execute_command()
+        term.run_external([term.get_python_cmd()[0], "-m", "skyforge", filepath])
     
     def open_in_video(self, filepath):
         """Открывает видео в видеоплеере (заглушка)."""
@@ -7797,13 +7842,23 @@ class SettingsApp(AppWindow):
         t = filedialog.askdirectory(title="Выберите диск или флешку (/media/... или /mnt/...)")
         if not t:
             return
+        if os.name == "nt":
+            messagebox.showinfo("Хранилище", "Для переноса профиля нужна Linux-версия SkyOS.")
+            return
         p = os.path.join(t, "SkyOS_Persistent_Data")
-        wifi_bak = os.path.join(p, "wifi_connections")
+        if Path(p).resolve().is_relative_to(Path(self.parent.SKYOS_ROOT).resolve()):
+            messagebox.showerror("Хранилище", "Выберите папку вне SkyOS_User.")
+            return
+        if os.path.islink(self.parent.SKYOS_ROOT):
+            messagebox.showinfo("Хранилище", "Профиль уже перенесён.")
+            return
+        if os.path.exists(p) and os.listdir(p):
+            messagebox.showerror("Хранилище", "Выберите пустое хранилище, чтобы не смешать профили.")
+            return
         os.makedirs(p, exist_ok=True)
-        os.makedirs(wifi_bak, exist_ok=True)
         if os.name != "nt":
             if not os.path.islink(self.parent.SKYOS_ROOT):
-                for root, dirs, files in os.walk(self.parent.SKYOS_ROOT):
+                for root, _dirs, files in os.walk(self.parent.SKYOS_ROOT):
                     rel = os.path.relpath(root, self.parent.SKYOS_ROOT)
                     dst_root = os.path.join(p, rel) if rel != "." else p
                     os.makedirs(dst_root, exist_ok=True)
@@ -7811,15 +7866,16 @@ class SettingsApp(AppWindow):
                         dst_f = os.path.join(dst_root, f)
                         if not os.path.exists(dst_f):
                             shutil.copy2(os.path.join(root, f), dst_f)
-                shutil.rmtree(self.parent.SKYOS_ROOT)
-                os.symlink(p, self.parent.SKYOS_ROOT)
-            os.system(f"sudo cp -n /etc/NetworkManager/system-connections/* '{wifi_bak}/' 2>/dev/null || true")
-            os.system(f"sudo cp -n '{wifi_bak}/'* /etc/NetworkManager/system-connections/ 2>/dev/null && sudo chmod 600 /etc/NetworkManager/system-connections/* 2>/dev/null && sudo nmcli connection reload 2>/dev/null || true")
-        self.parent.load_settings()
-        self.parent.desktop_canvas.configure(bg=self.parent.COLORS["desktop_bg"])
-        self.parent.set_wallpaper(self.parent.DEFAULT_WALLPAPER)
-        self.parent.refresh_desktop_icons()
-        messagebox.showinfo("Готово", f"Хранилище, обои, браузер и Wi-Fi синхронизированы:\n{p}")
+                # Никогда не удаляем старый каталог при переносе профиля.
+                original = Path(self.parent.SKYOS_ROOT)
+                backup = original.with_name(f"SkyOS_User.backup-{time.time_ns()}")
+                original.rename(backup)
+                try:
+                    original.symlink_to(Path(p).resolve(), target_is_directory=True)
+                except OSError:
+                    backup.rename(original)
+                    raise
+                messagebox.showinfo("Готово", f"Профиль перенесён в {p}. Резервная копия: {backup}")
     def save_comp(self):
         n = self.comp_var.get().strip()
         if n:
@@ -7927,29 +7983,44 @@ class SettingsApp(AppWindow):
     def open_bt_manager(self):
         if os.name == "nt":
             os.system("start ms-settings:bluetooth"); return
+        if not shutil.which("bluetoothctl"):
+            messagebox.showerror("Bluetooth", "Установите пакет bluez.")
+            return
         w = tk.Toplevel(self.win); w.title("Bluetooth устройства"); w.geometry("460x360"); w.configure(bg=self.bg); w.attributes("-topmost", True)
         lb = tk.Listbox(w, bg=self.entry_bg, fg=self.fg); lb.pack(fill=tk.BOTH, expand=True, padx=10, pady=8)
         st = ttk.Label(w, text="Нажмите 'Сканировать' для поиска устройств"); st.pack(fill=tk.X, padx=10)
         def scan_bt():
             st.config(text="Поиск устройств (5 сек)..."); lb.delete(0, tk.END)
             def _run():
-                os.system("bluetoothctl power on >/dev/null 2>&1; timeout 5 bluetoothctl scan on >/dev/null 2>&1")
-                out = subprocess.check_output(["bluetoothctl", "devices"], text=True, stderr=subprocess.DEVNULL)
+                try:
+                    subprocess.run(["bluetoothctl", "--timeout", "5", "scan", "on"],
+                                   capture_output=True, timeout=10)
+                    out = subprocess.check_output(["bluetoothctl", "devices"], text=True, timeout=5)
+                except (OSError, subprocess.SubprocessError) as error:
+                    self.post_ui(st.config, {"text": str(error)})
+                    return
                 devs = [l.replace("Device ", "", 1) for l in out.splitlines() if l.startswith("Device ")]
-                w.after(0, lambda: (lb.delete(0, tk.END), [lb.insert(tk.END, d) for d in devs], st.config(text=f"Найдено: {len(devs)}")))
+
+                self.post_ui(lambda: (lb.delete(0, tk.END), [lb.insert(tk.END, d) for d in devs], st.config(text=f"Найдено: {len(devs)}")) if w.winfo_exists() else None)
             threading.Thread(target=_run, daemon=True).start()
         def conn_bt():
             if not lb.curselection(): return
             mac = lb.get(lb.curselection()[0]).split()[0]
             st.config(text=f"Подключение к {mac}...")
             def _c():
-                os.system(f"bluetoothctl pair {mac} >/dev/null 2>&1; bluetoothctl trust {mac} >/dev/null 2>&1; bluetoothctl connect {mac} >/dev/null 2>&1")
-                w.after(0, lambda: (st.config(text=f"Готово: {mac}"), play_sound("success")))
+                try:
+                    for command in ("pair", "trust", "connect"):
+                        subprocess.run(["bluetoothctl", command, mac], capture_output=True, check=True, timeout=20)
+                except (OSError, subprocess.SubprocessError) as error:
+                    self.post_ui(st.config, {"text": str(error)})
+                    return
+
+                self.post_ui(lambda: (st.config(text=f"Готово: {mac}"), play_sound("success")) if w.winfo_exists() else None)
             threading.Thread(target=_c, daemon=True).start()
         def disc_bt():
             if not lb.curselection(): return
             mac = lb.get(lb.curselection()[0]).split()[0]
-            os.system(f"bluetoothctl disconnect {mac} >/dev/null 2>&1")
+            subprocess.Popen(["bluetoothctl", "disconnect", mac], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             st.config(text=f"Отключено: {mac}")
         bf = ttk.Frame(w); bf.pack(pady=8)
         ttk.Button(bf, text="🔍 Сканировать", command=scan_bt).pack(side=tk.LEFT, padx=4)
@@ -7962,13 +8033,24 @@ class SettingsApp(AppWindow):
         play_sound("success")
 
     def open_mouse_settings(self):
-        subprocess.run(['main.cpl'])
+        if os.name == "nt":
+            subprocess.Popen(["main.cpl"])
+        else:
+            messagebox.showinfo("Мышь", "Настройки мыши доступны в системе через xinput.")
 
     def open_keyboard_settings(self):
-        subprocess.run(['main.cpl', 'keyboard'])
+        if os.name == "nt":
+            subprocess.Popen(["main.cpl", "keyboard"])
+        else:
+            messagebox.showinfo("Клавиатура", "Смена раскладки: Alt+Shift или Ctrl+Shift.")
 
     def add_printer(self):
-        subprocess.run(['control', 'printers'])
+        if os.name == "nt":
+            subprocess.Popen(["control", "printers"])
+        elif shutil.which("system-config-printer"):
+            subprocess.Popen(["system-config-printer"])
+        else:
+            messagebox.showinfo("Принтеры", "Установите пакет system-config-printer.")
 
     def toggle_wifi(self):
         play_sound("success")
@@ -7987,7 +8069,7 @@ class SettingsApp(AppWindow):
 
     def _refresh_network_thread(self):
         info = self.get_network_info()
-        self.win.after(0, lambda: self._update_network_tree(info))
+        self.post_ui(lambda: self._update_network_tree(info))
 
     def _update_network_tree(self, info):
         for adapter in info:
@@ -8021,6 +8103,9 @@ class SettingsApp(AppWindow):
 
     def renew_ip(self):
         """Обновляет IP-адрес для выбранного адаптера (ipconfig /renew)."""
+        if os.name != "nt":
+            self.refresh_network()
+            return
         selected = self.network_tree.selection()
         if not selected:
             messagebox.showinfo("Инфо", "Выберите адаптер")
@@ -8032,10 +8117,10 @@ class SettingsApp(AppWindow):
     def _renew_ip_thread(self):
         try:
             subprocess.run(['ipconfig', '/renew'], capture_output=True, timeout=30)
-            self.win.after(0, lambda: messagebox.showinfo("Успех", "IP-адрес обновлён"))
-            self.win.after(0, self.refresh_network)
+            self.post_ui(lambda: messagebox.showinfo("Успех", "IP-адрес обновлён"))
+            self.post_ui(self.refresh_network)
         except Exception as e:
-            self.win.after(0, lambda: messagebox.showerror("Ошибка", f"Не удалось обновить IP:\n{e}"))
+            self.post_ui(messagebox.showerror, "Ошибка", f"Не удалось обновить IP:\n{e}")
 
     def scan_wifi(self):
         """Сканирует доступные Wi-Fi сети (требует прав администратора)."""
@@ -8045,9 +8130,16 @@ class SettingsApp(AppWindow):
         def scan():
             try:
                 if os.name != "nt":
-                    os.system("rfkill unblock wifi >/dev/null 2>&1"); out = subprocess.check_output(["nmcli", "-t", "-f", "SSID,SIGNAL", "dev", "wifi", "list", "--rescan", "yes"], text=True)
-                    nets = list(dict.fromkeys(f"{l.split(':')[0]} ({l.split(':')[1]}%)" for l in out.splitlines() if l.split(':')[0]))
-                    self.win.after(0, lambda: self._update_wifi_list(nets)); return
+                    out = subprocess.check_output(["nmcli", "-t", "-f", "SSID,SIGNAL", "dev", "wifi", "list",
+                                                   "--rescan", "yes"], text=True, timeout=20)
+                    nets = []
+                    for line in out.splitlines():
+                        name, _, signal_strength = line.rpartition(":")
+                        name = name.replace(r"\:", ":")
+                        if name and signal_strength.isdigit():
+                            nets.append(f"{name} ({signal_strength}%)")
+                    nets = list(dict.fromkeys(nets))
+                    self.post_ui(lambda: self._update_wifi_list(nets)); return
                 # Пытаемся получить список через netsh
                 result = subprocess.run(['netsh', 'wlan', 'show', 'networks'], 
                                     capture_output=True, text=True, encoding='cp866')
@@ -8062,10 +8154,10 @@ class SettingsApp(AppWindow):
                         networks.append(f"{ssid} ({signal})")
                         ssid = None
                 
-                self.win.after(0, lambda: self._update_wifi_list(networks))
+                self.post_ui(lambda: self._update_wifi_list(networks))
             except Exception as e:
-                self.win.after(0, lambda: self.wifi_listbox.delete(0, tk.END))
-                self.win.after(0, lambda: self.wifi_listbox.insert(tk.END, f"Ошибка: {e}"))
+                self.post_ui(lambda: self.wifi_listbox.delete(0, tk.END))
+                self.post_ui(self.wifi_listbox.insert, tk.END, f"Ошибка: {e}")
         
         threading.Thread(target=scan, daemon=True).start()
 
@@ -8085,7 +8177,9 @@ class SettingsApp(AppWindow):
             return
         
         net_text = self.wifi_listbox.get(selected[0])
-        ssid = net_text.split(' (')[0]  # извлекаем SSID
+        if net_text == "Сканирование..." or net_text.startswith(("Ошибка:", "Wi-Fi сети не найдены")):
+            return
+        ssid = net_text.rsplit(" (", 1)[0]
         
         # Запрашиваем пароль
         password = simpledialog.askstring("Подключение к Wi-Fi", 
@@ -8097,8 +8191,9 @@ class SettingsApp(AppWindow):
         def connect():
             try:
                 if os.name != "nt":
-                    r = subprocess.run(["nmcli", "dev", "wifi", "connect", ssid, "password", password], capture_output=True, text=True)
-                    self.win.after(0, lambda: messagebox.showinfo("Wi-Fi", r.stdout or r.stderr)); return
+                    r = subprocess.run(["nmcli", "dev", "wifi", "connect", ssid, "password", password],
+                                       capture_output=True, text=True, timeout=45)
+                    self.post_ui(lambda: messagebox.showinfo("Wi-Fi", r.stdout or r.stderr)); return
                 # Создаем профиль временно
                 profile = f"""<?xml version="1.0"?>
     <WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1">
@@ -8136,9 +8231,9 @@ class SettingsApp(AppWindow):
                 # Подключаемся
                 subprocess.run(['netsh', 'wlan', 'connect', f'name={ssid}'], check=True)
                 
-                self.win.after(0, lambda: messagebox.showinfo("Успех", f"Подключение к {ssid} выполнено"))
+                self.post_ui(messagebox.showinfo, "Успех", f"Подключение к {ssid} выполнено")
             except Exception as e:
-                self.win.after(0, lambda: messagebox.showerror("Ошибка", f"Не удалось подключиться:\n{e}"))
+                self.post_ui(messagebox.showerror, "Ошибка", f"Не удалось подключиться:\n{e}")
         
         threading.Thread(target=connect, daemon=True).start()
 
@@ -8153,7 +8248,10 @@ class SettingsApp(AppWindow):
             self.accent_color.set(c)
 
     def lockscreen_settings(self):
-        subprocess.run(['control', '/name Microsoft.LockScreen'])
+        if os.name == "nt":
+            subprocess.Popen(["control", "/name Microsoft.LockScreen"])
+        else:
+            self.parent.lock_screen()
 
     def apply_appearance(self):
         self.parent.CURRENT_THEME = self.theme_var.get()
@@ -8227,7 +8325,7 @@ class SettingsApp(AppWindow):
         def create():
             u = e1.get().strip()
             p = e2.get().strip()
-            if not u:
+            if not u or Path(u).name != u or u in (".", ".."):
                 play_sound("error")
                 messagebox.showerror("Ошибка", "Имя не может быть пустым")
                 return
@@ -8313,14 +8411,13 @@ class SettingsApp(AppWindow):
                 changelog = data.get('changelog', [])
                 release_date = data.get('release_date', 'Неизвестно')
                 
-                self.win.after(0, lambda: self.update_check_result(
+                self.post_ui(lambda: self.update_check_result(
                     latest_version, release_date, changelog))
                 
             except Exception as e:
-                self.win.after(0, lambda: self.update_status.config(
-                    text=f"Ошибка проверки: {str(e)}"))
+                self.post_ui(self.update_status.config, {"text": f"Ошибка проверки: {e}"})
             finally:
-                self.win.after(0, self.update_progress.stop)
+                self.post_ui(self.update_progress.stop)
         
         threading.Thread(target=check, daemon=True).start()
 
@@ -8363,12 +8460,19 @@ class SettingsApp(AppWindow):
 
     def download_update(self):
         if os.name != "nt":
-            try:
-                urllib.request.urlretrieve("https://raw.githubusercontent.com/skytech-alt/SkyOS_source/refs/heads/main/SkyOS.py", "/opt/skyos/SkyOS.py")
-                messagebox.showinfo("Обновление", "SkyOS обновлена с GitHub! Перезапускаю...")
-                self.parent.restart()
-            except Exception as e:
-                messagebox.showerror("Ошибка", str(e))
+            self.update_status.config(text="Загрузка обновления…")
+            def update():
+                try:
+                    url = "https://raw.githubusercontent.com/skytech-alt/SkyOS_source/main/SkyOS.py"
+                    with urllib.request.urlopen(url, timeout=15) as response:
+                        source = response.read(2 * 1024 * 1024 + 1)
+                    if len(source) > 2 * 1024 * 1024 or b"class SkyOS:" not in source:
+                        raise ValueError("Неверный файл обновления.")
+                    compile(source, "SkyOS.py", "exec")
+                    self.post_ui(self.apply_linux_update, source)
+                except Exception as error:
+                    self.post_ui(self.update_status.config, {"text": f"Ошибка обновления: {error}"})
+            threading.Thread(target=update, daemon=True).start()
             return
         """Скачивает обновление с Google Drive."""
         if not hasattr(self, 'download_url') or not self.download_url:
@@ -8402,8 +8506,8 @@ class SettingsApp(AppWindow):
                 def progress_callback(block_num, block_size, total_size):
                     if total_size > 0:
                         percent = min(100, int(block_num * block_size * 100 / total_size))
-                        self.win.after(0, lambda: self.update_progress.configure(value=percent))
-                        self.win.after(0, lambda: self.update_status.config(
+                        self.post_ui(lambda: self.update_progress.configure(value=percent))
+                        self.post_ui(lambda: self.update_status.config(
                             text=f"Скачивание: {percent}%"))
                 
                 req = urllib.request.Request(
@@ -8424,24 +8528,46 @@ class SettingsApp(AppWindow):
                             downloaded += len(chunk)
                             if total_size > 0:
                                 percent = int(downloaded * 100 / total_size)
-                                self.win.after(0, lambda p=percent: self.update_progress.configure(value=p))
-                                self.win.after(0, lambda p=percent: self.update_status.config(
+                                self.post_ui(lambda p=percent: self.update_progress.configure(value=p))
+                                self.post_ui(lambda p=percent: self.update_status.config(
                                     text=f"Скачивание: {p}%"))
                 
-                self.win.after(0, lambda: self.update_status.config(text="Запуск установщика..."))
+                self.post_ui(lambda: self.update_status.config(text="Запуск установщика..."))
                 subprocess.Popen([exe_path])
-                self.win.after(1000, self.parent.shutdown)
+                self.post_ui(self.parent.shutdown)
                 
             except Exception as e:
-                self.win.after(0, lambda: messagebox.showerror(
-                    "Ошибка", f"Не удалось скачать обновление:\n{str(e)}"))
-                self.win.after(0, lambda: self.update_status.config(text="Ошибка скачивания"))
-                self.win.after(0, self.update_progress.stop)
+                self.post_ui(messagebox.showerror, "Ошибка", f"Не удалось скачать обновление:\n{e}")
+                self.post_ui(lambda: self.update_status.config(text="Ошибка скачивания"))
+                self.post_ui(self.update_progress.stop)
         
         threading.Thread(target=download, daemon=True).start()
 
+    def apply_linux_update(self, source):
+        path = Path(__file__).resolve()
+        if not messagebox.askyesno("Обновление", "Установить официальную версию SkyOS? "
+                                   "Локальные изменения могут быть заменены.", parent=self.win):
+            self.update_status.config(text="Обновление отменено")
+            return
+        try:
+            backup = path.with_suffix(".py.bak")
+            shutil.copy2(path, backup)
+            with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as output:
+                output.write(source)
+            temp = Path(output.name)
+            temp.chmod(path.stat().st_mode & 0o777)
+            temp.replace(path)
+        except OSError as error:
+            messagebox.showerror("Обновление", str(error))
+            return
+        self.parent.restart()
+
     def color_calibration(self):
-        subprocess.run(['dccw'])
+
+        if os.name == "nt":
+            subprocess.Popen(["dccw"])
+        else:
+            messagebox.showinfo("Калибровка", "Калибровка цвета через dccw доступна только в Windows.")
 
 # ==================== О программе ====================
 class AboutApp(AppWindow):
@@ -8454,13 +8580,15 @@ class AboutApp(AppWindow):
 
 # ==================== Запуск ====================
 if __name__ == "__main__":
-    if os.name != "nt" and len(sys.argv) == 1:
+    if os.name != "nt":
         import fcntl
-        _lock_fp = open("/tmp/skyos.lock", "w")
+        _lock_fp = open(log_dir / "skyos.lock", "a")
         try:
             fcntl.flock(_lock_fp, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except IOError:
-            sys.exit(0)
+        except BlockingIOError:
+            if "--restarted" not in sys.argv:
+                sys.exit(0)
+            fcntl.flock(_lock_fp, fcntl.LOCK_EX)
     if os.name != 'nt':
         multiprocessing.set_start_method('spawn', force=True)
     multiprocessing.freeze_support()  # обязательно для PyInstaller

@@ -24,9 +24,9 @@ lb config \
   --distribution bookworm \
   --architecture amd64 \
   --binary-images iso-hybrid \
-  --iso-application "SkyOS 1.0.0.6" \
+  --iso-application "SkyOS 1.0.1.9" \
   --iso-publisher "SkyTechnology" \
-  --iso-volume "SKYOS_1_0_0_6" \
+  --iso-volume "SKYOS_1_0_1_9" \
   --mirror-bootstrap "$MIRROR" \
   --mirror-chroot "$MIRROR" \
   --mirror-binary "$MIRROR" \
@@ -96,13 +96,21 @@ libasound2
 libxcomposite1
 libxdamage1
 libxrandr2
+libgl1
+libxcursor1
+libxi6
+libxinerama1
+libxxf86vm1
 libgbm1
 libxkbcommon-x11-0
 fonts-dejavu
 fonts-noto-color-emoji
 PKGS
 
-cp /root/SkyOS.py config/includes.chroot/opt/skyos/SkyOS.py
+install -m 755 /root/SkyOS.py config/includes.chroot/opt/skyos/SkyOS.py
+if [ -f /root/skylauncher_0.1.1_amd64.deb ]; then
+    install -m 644 /root/skylauncher_0.1.1_amd64.deb config/includes.chroot/opt/skyos/
+fi
 cat << 'USERS' > config/includes.chroot/opt/skyos/users.json
 {"SkyMonder": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4"}
 USERS
@@ -124,7 +132,7 @@ else:
     print("⚠️ /root/logo.png не найден — создаём стандартный тёмный фон...")
     img = Image.new("RGB", (640, 480), "#0b0f19")
     draw = ImageDraw.Draw(img)
-    draw.text((255, 55), "SkyOS 1.0.0.6", fill="#38bdf8")
+    draw.text((255, 55), "SkyOS 1.0.1.9", fill="#38bdf8")
     img.save("config/bootloaders/isolinux/splash.png", "PNG")
     img.save("config/bootloaders/grub-pc/splash.png", "PNG")
 PYIMG
@@ -133,12 +141,12 @@ cp -r /usr/share/live/build/bootloaders/isolinux/* config/bootloaders/isolinux/ 
 cat << 'ISO_MENU' > config/bootloaders/isolinux/menu.cfg
 menu hshift 0
 menu width 82
-menu title SkyOS 1.0.0.6 — Boot Menu
+menu title SkyOS 1.0.1.9 — Boot Menu
 include stdmenu.cfg
 menu background splash.png
 
 label live-amd64
-    menu label ^Start SkyOS 1.0.0.6 Live (64-bit)
+    menu label ^Start SkyOS 1.0.1.9 Live (64-bit)
     menu default
     linux /live/vmlinuz
     initrd /live/initrd.img
@@ -158,7 +166,7 @@ set timeout=5
 set menu_color_normal=cyan/black
 set menu_color_highlight=black/light-cyan
 
-menuentry "Start SkyOS 1.0.0.6 Live (64-bit)" {
+menuentry "Start SkyOS 1.0.1.9 Live (64-bit)" {
     linux /live/vmlinuz boot=live components quiet splash autologin
     initrd /live/initrd.img
 }
@@ -177,9 +185,10 @@ CUR
 
 cat << 'HOOK' > config/hooks/live/01-skyos-setup.hook.chroot
 #!/bin/sh
-chmod -R 777 /opt/skyos
-echo "SkyOS 1.0.0.6" > /etc/issue
-sed -i 's/PRETTY_NAME=.*/PRETTY_NAME="SkyOS 1.0.0.6 (SkyTechnology)"/' /etc/os-release || true
+chmod 755 /opt/skyos
+chmod 755 /opt/skyos/SkyOS.py
+echo "SkyOS 1.0.1.9" > /etc/issue
+sed -i 's/PRETTY_NAME=.*/PRETTY_NAME="SkyOS 1.0.1.9 (SkyTechnology)"/' /etc/os-release || true
 systemctl enable NetworkManager || true
 systemctl enable bluetooth || true
 dpkg --add-architecture i386 && apt-get update && apt-get install -y wine32 wine-mono wine-gecko winetricks cabextract || true
@@ -194,7 +203,7 @@ chmod +x config/hooks/live/01-skyos-setup.hook.chroot
 
 cat << 'BHOOK' > config/hooks/normal/99-brand-iso.hook.binary
 #!/bin/sh
-find binary/isolinux binary/boot/grub -type f \( -name "*.cfg" -o -name "*.txt" \) -exec sed -i 's/Debian GNU\/Linux/SkyOS 1.0.0.6/g; s/Debian/SkyOS/g' {} + 2>/dev/null || true
+find binary/isolinux binary/boot/grub -type f \( -name "*.cfg" -o -name "*.txt" \) -exec sed -i 's/Debian GNU\/Linux/SkyOS 1.0.1.9/g; s/Debian/SkyOS/g' {} + 2>/dev/null || true
 BHOOK
 chmod +x config/hooks/normal/99-brand-iso.hook.binary
 
@@ -242,4 +251,4 @@ user-session=openbox
 LGT
 
 lb build
-echo "🎉 ГОТОВО! Финальный образ SkyOS 1.0.0.6: /root/skyos_iso_build/live-image-amd64.hybrid.iso"
+echo "🎉 ГОТОВО! Финальный образ SkyOS 1.0.1.9: /root/skyos_iso_build/live-image-amd64.hybrid.iso"

@@ -5,8 +5,8 @@ SOURCE_DIR="$(cd "$(dirname "$0")" && pwd)"
 if [ ! -f "$SOURCE_DIR/SkyOS.py" ]; then
     SOURCE_DIR=/root
 fi
-if [ ! -f "$SOURCE_DIR/SkyOS.py" ] || [ ! -f "$SOURCE_DIR/skyos-assets/night.png" ]; then
-    echo "Нужны SkyOS.py и папка skyos-assets рядом со скриптом или в /root." >&2
+if [ ! -f "$SOURCE_DIR/SkyOS.py" ]; then
+    echo "Нужен SkyOS.py рядом со скриптом или в /root." >&2
     exit 1
 fi
 
@@ -33,9 +33,9 @@ lb config \
   --distribution "$DIST" \
   --architecture amd64 \
   --binary-images iso-hybrid \
-  --iso-application "SkyOS 1.0.3.0" \
+  --iso-application "SkyOS 1.0.3.1" \
   --iso-publisher "SkyTechnology" \
-  --iso-volume "SKYOS_1_0_3_0" \
+  --iso-volume "SKYOS_1_0_3_1" \
   --mirror-bootstrap "$MIRROR" \
   --mirror-chroot "$MIRROR" \
   --mirror-binary "$MIRROR" \
@@ -127,15 +127,30 @@ fonts-noto-color-emoji
 PKGS
 
 install -m 755 "$SOURCE_DIR/SkyOS.py" config/includes.chroot/opt/skyos/SkyOS.py
-install -d config/includes.chroot/opt/skyos/skyos-assets
-install -m 644 "$SOURCE_DIR"/skyos-assets/*.png config/includes.chroot/opt/skyos/skyos-assets/
-if [ ! -f "$SOURCE_DIR/stasyavpn_0.1.0_amd64.deb" ]; then
-    echo "Missing stasyavpn_0.1.0_amd64.deb" >&2
-    exit 1
+if [ -d "$SOURCE_DIR/skyos-assets" ]; then
+    install -d config/includes.chroot/opt/skyos/skyos-assets
+    install -m 644 "$SOURCE_DIR"/skyos-assets/*.png config/includes.chroot/opt/skyos/skyos-assets/
 fi
-printf '%s  %s\n' "bb3816173d949ad0f957ffd9353152ad40dacbb03368284a9e236bcd53de4bdd" "$SOURCE_DIR/stasyavpn_0.1.0_amd64.deb" | sha256sum -c -
+if [ ! -f "$SOURCE_DIR/stasyavpn_0.1.0_amd64.deb" ]; then
+    echo "Загрузка StasyaVPN для Debian amd64…"
+    mkdir -p config/packages.chroot
+    python3 - << 'VPNPKG'
+from pathlib import Path
+from urllib.request import urlopen
+name = "stasyavpn_0.1.0_amd64.deb"
+url = "https://raw.githubusercontent.com/skytech-alt/SkyOS_source/76f6e0d432730f17770f3dd5d101598b892806be/" + name
+with urlopen(url, timeout=30) as response:
+    Path("config/packages.chroot", name).write_bytes(response.read(4 * 1024 * 1024 + 1))
+VPNPKG
+    STASYA_DEB=config/packages.chroot/stasyavpn_0.1.0_amd64.deb
+else
+    STASYA_DEB="$SOURCE_DIR/stasyavpn_0.1.0_amd64.deb"
+fi
+printf '%s  %s\n' "bb3816173d949ad0f957ffd9353152ad40dacbb03368284a9e236bcd53de4bdd" "$STASYA_DEB" | sha256sum -c -
 install -d config/packages.chroot
-install -m 644 "$SOURCE_DIR/stasyavpn_0.1.0_amd64.deb" config/packages.chroot/
+if [ "$STASYA_DEB" != config/packages.chroot/stasyavpn_0.1.0_amd64.deb ]; then
+    install -m 644 "$STASYA_DEB" config/packages.chroot/
+fi
 
 firefox=config/includes.chroot/usr/lib/firefox-esr
 mkdir -p "$firefox/defaults/pref"
@@ -179,7 +194,7 @@ else:
     print("⚠️ /root/logo.png не найден — создаём стандартный тёмный фон...")
     img = Image.new("RGB", (640, 480), "#0b0f19")
     draw = ImageDraw.Draw(img)
-    draw.text((255, 55), "SkyOS 1.0.3.0", fill="#38bdf8")
+    draw.text((255, 55), "SkyOS 1.0.3.1", fill="#38bdf8")
     img.save("config/bootloaders/isolinux/splash.png", "PNG")
     img.save("config/bootloaders/grub-pc/splash.png", "PNG")
 PYIMG
@@ -188,12 +203,12 @@ cp -r /usr/share/live/build/bootloaders/isolinux/* config/bootloaders/isolinux/ 
 cat << 'ISO_MENU' > config/bootloaders/isolinux/menu.cfg
 menu hshift 0
 menu width 82
-menu title SkyOS 1.0.3.0 — Boot Menu
+menu title SkyOS 1.0.3.1 — Boot Menu
 include stdmenu.cfg
 menu background splash.png
 
 label live-amd64
-    menu label ^Start SkyOS 1.0.3.0 Live (64-bit)
+    menu label ^Start SkyOS 1.0.3.1 Live (64-bit)
     menu default
     linux /live/vmlinuz
     initrd /live/initrd.img
@@ -213,7 +228,7 @@ set timeout=5
 set menu_color_normal=cyan/black
 set menu_color_highlight=black/light-cyan
 
-menuentry "Start SkyOS 1.0.3.0 Live (64-bit)" {
+menuentry "Start SkyOS 1.0.3.1 Live (64-bit)" {
     linux /live/vmlinuz boot=live components quiet splash autologin
     initrd /live/initrd.img
 }
@@ -235,12 +250,13 @@ cat << 'HOOK' > config/hooks/live/01-skyos-setup.hook.chroot
 set -e
 chmod 755 /opt/skyos
 chmod 755 /opt/skyos/SkyOS.py
-echo "SkyOS 1.0.3.0" > /etc/issue
-sed -i 's/PRETTY_NAME=.*/PRETTY_NAME="SkyOS 1.0.3.0 (SkyTechnology)"/' /etc/os-release || true
-systemctl enable NetworkManager || true
+echo "SkyOS 1.0.3.1" > /etc/issue
+sed -i 's/PRETTY_NAME=.*/PRETTY_NAME="SkyOS 1.0.3.1 (SkyTechnology)"/' /etc/os-release || true
+systemctl enable NetworkManager
 systemctl enable bluetooth || true
 update-alternatives --set x-www-browser /usr/bin/firefox-esr
 test -x /usr/bin/stasyavpn
+test -x /usr/lib/stasyavpn/stasyavpnd
 systemctl enable stasyavpn.socket
 dpkg --add-architecture i386 && apt-get update && apt-get install -y wine32 wine-mono wine-gecko winetricks cabextract || true
 if [ -f /opt/skyos/logo.png ]; then
@@ -254,7 +270,7 @@ chmod +x config/hooks/live/01-skyos-setup.hook.chroot
 
 cat << 'BHOOK' > config/hooks/normal/99-brand-iso.hook.binary
 #!/bin/sh
-find binary/isolinux binary/boot/grub -type f \( -name "*.cfg" -o -name "*.txt" \) -exec sed -i 's/Debian GNU\/Linux/SkyOS 1.0.3.0/g; s/Debian/SkyOS/g' {} + 2>/dev/null || true
+find binary/isolinux binary/boot/grub -type f \( -name "*.cfg" -o -name "*.txt" \) -exec sed -i 's/Debian GNU\/Linux/SkyOS 1.0.3.1/g; s/Debian/SkyOS/g' {} + 2>/dev/null || true
 BHOOK
 chmod +x config/hooks/normal/99-brand-iso.hook.binary
 
@@ -262,18 +278,14 @@ cat << 'RC' > config/includes.chroot/etc/xdg/openbox/rc.xml
 <?xml version="1.0" encoding="UTF-8"?>
 <openbox_config xmlns="http://openbox.org">
   <applications>
-    <application title="SkyOS*">
+    <application title="SkyOS * - * - Пользователь: *">
       <decor>no</decor>
-      <maximized>no</maximized>
+      <maximized>yes</maximized>
       <layer>below</layer>
       <position>
         <x>0</x>
         <y>0</y>
       </position>
-    </application>
-    <application class="*">
-      <decor>yes</decor>
-      <maximized>no</maximized>
     </application>
   </applications>
 </openbox_config>
@@ -303,4 +315,4 @@ user-session=openbox
 LGT
 
 lb build
-echo "🎉 ГОТОВО! Финальный образ SkyOS 1.0.3.0: /root/skyos_iso_build/$DIST/live-image-amd64.hybrid.iso"
+echo "🎉 ГОТОВО! Финальный образ SkyOS 1.0.3.1: /root/skyos_iso_build/$DIST/live-image-amd64.hybrid.iso"

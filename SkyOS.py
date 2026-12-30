@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""SkyOS 1.0.3.2 — SkyTechnology. Рабочий стол и системный StasyaVPN для Debian."""
+"""SkyOS 1.0.3.3 — SkyTechnology. Рабочий стол и системный StasyaVPN для Debian."""
 
 import base64
 import io
 import codecs
+import importlib
+import wave
 import queue
 import signal
 import shlex
@@ -636,7 +638,6 @@ except ImportError:
 
 try:
     import pyaudio
-    import wave
     PYAUDIO_AVAILABLE = True
 except ImportError:
     PYAUDIO_AVAILABLE = False
@@ -696,7 +697,7 @@ class SkyOS:
         self.root = None
         self.APP_NAME = "SkyOS"
         self.DEVELOPER = "SkyTechnology"
-        self.VERSION = "1.0.3.2"
+        self.VERSION = "1.0.3.3"
         self.assets = Path(__file__).resolve().parent / "skyos-assets"
         self.builtin_assets = None
         self.icon_cache = {}
@@ -1089,6 +1090,8 @@ class SkyOS:
         # Установка пакетов в главном потоке и запуск автозагрузки
         if os.name == "nt":
             self.root.after(500, lambda: check_and_install_packages(self.root))
+        elif sys.platform == "linux":
+            self.root.after(600, self.packages.start)
         self.root.after(1500, self.run_autostart_apps)
         self.stasya.refresh()
         self.root.bind_all("<Control-Shift-V>", lambda event: self.open_vpn())
@@ -2120,6 +2123,7 @@ class SkyOS:
         ]
         for button in self.quick_buttons:
             button.pack(side=tk.RIGHT, padx=4)
+        self.packages = DebianPackages(self)
         self.stasya = StasyaService(self)
         self.stasya_btn = self.button(self.taskbar, "VPN", self.open_vpn, bg=bg)
         self.stasya_btn.pack(side=tk.RIGHT, padx=6)
@@ -2817,6 +2821,32 @@ class SkyOS:
             sys.exit()
 
     # ---------- Запуск приложений ----------
+    def reload_packages(self):
+        global PIL_AVAILABLE, psutil
+        global Image, ImageTk, ImageDraw, ImageGrab, ImageOps, VLC_PATH
+        importlib.invalidate_caches()
+        if not PIL_AVAILABLE:
+            try:
+                from PIL import Image, ImageTk, ImageDraw, ImageGrab, ImageOps
+                PIL_AVAILABLE = self.PIL_AVAILABLE = True
+                self.set_wallpaper(self.DEFAULT_WALLPAPER)
+            except ImportError:
+                pass
+        for name, flag in (("cv2", "CV2_AVAILABLE"), ("pyaudio", "PYAUDIO_AVAILABLE"), ("psutil", None)):
+            try:
+                globals()[name] = importlib.import_module(name)
+                if flag:
+                    globals()[flag] = True
+                    setattr(self, flag, True)
+            except ImportError:
+                print(f"Не удалось загрузить {name} в текущем интерпретаторе.")
+        self.VLC_PATH = VLC_PATH = get_vlc_path()
+        if shutil.which("pulseaudio") and not shutil.which("pipewire-pulse"):
+            try:
+                subprocess.Popen(["pulseaudio", "--start"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError as error:
+                print(f"PulseAudio: {error}")
+
     def run_autostart_apps(self):
         for p in getattr(self, "autostart_apps", []):
             if os.path.exists(p):
@@ -2840,7 +2870,7 @@ class SkyOS:
 
     def open_media_player(self, filepath=None):
         if self.VLC_PATH is None and os.name != "nt":
-            messagebox.showerror("VLC", "Установите пакеты vlc и python3-vlc.")
+            self.packages.start(manual=True)
             return
         if self.VLC_PATH is None:
             if messagebox.askyesno("VLC не найден", 
@@ -2858,6 +2888,11 @@ class SkyOS:
             if self.browser_instance is None:
                 self.browser_instance = Firefox(self)
             self.browser_instance.open(url)
+        except FileNotFoundError as error:
+            if sys.platform == "linux":
+                self.packages.start(manual=True)
+            else:
+                messagebox.showerror("Firefox", str(error), parent=self.root)
         except (OSError, ValueError) as error:
             messagebox.showerror("Firefox", str(error), parent=self.root)
 
@@ -7453,6 +7488,8 @@ class CameraApp(AppWindow):
         ttk.Button(bar, text="Видео", command=lambda: parent.open_file_manager(parent.VIDEOS_DIR)).pack(side=tk.RIGHT)
         if not CV2_AVAILABLE or not PIL_AVAILABLE:
             self.status.config(text="Установите OpenCV и Pillow.")
+            if sys.platform == "linux":
+                parent.packages.start(manual=True)
             return
         self.worker = threading.Thread(target=self.capture, daemon=True)
         self.worker.start()
@@ -7569,7 +7606,10 @@ class RecorderApp(AppWindow):
     def __init__(self, parent):
         super().__init__(parent, "Диктофон", 400, 200)
         if not PYAUDIO_AVAILABLE:
-            messagebox.showerror("Ошибка", "PyAudio не установлен. Диктофон недоступен.")
+            if sys.platform == "linux":
+                parent.packages.start(manual=True)
+            else:
+                messagebox.showerror("Ошибка", "PyAudio не установлен. Диктофон недоступен.")
             super().close()
             return
         self.recording = False
@@ -7960,18 +8000,100 @@ class FileAssociationManager:
 
 # ==================== Расширенные настройки ====================
 STASYA = Path("/usr/bin/stasyavpn")
-STASYA_PACKAGE = "stasyavpn_0.1.0_amd64.deb"
-STASYA_SHA256 = "bb3816173d949ad0f957ffd9353152ad40dacbb03368284a9e236bcd53de4bdd"
-STASYA_URL = ("https://raw.githubusercontent.com/skytech-alt/SkyOS_source/"
-              "76f6e0d432730f17770f3dd5d101598b892806be/" + STASYA_PACKAGE)
+STASYA_PACKAGE = "stasyavpn_0.1.0+skyos1_amd64.deb"
+STASYA_SHA256 = "8458745fff08efc19039177d1764e1656c16b83a28db3668cdd034f72360f535"
+STASYA_URL = "https://raw.githubusercontent.com/skytech-alt/SkyOS_source/main/" + STASYA_PACKAGE
+
+DEBIAN_PACKAGES = (
+    "python3-tk", "python3-pil", "python3-pil.imagetk", "python3-requests", "python3-psutil",
+    "python3-pyaudio", "python3-opencv", "python3-vlc", "python3-dbus", "python3-pip",
+    "firefox-esr", "firefox-esr-l10n-ru", "vlc", "vlc-plugin-base", "pulseaudio-utils",
+    "alsa-utils", "sound-theme-freedesktop", "bluez", "wmctrl", "scrot", "xclip",
+    "x11-xserver-utils", "network-manager", "iproute2", "ca-certificates", "pkexec", "polkitd", "lxpolkit",
+)
+APT_LOCK = threading.Lock()
 
 
-def install_stasya(progress=None):
-    """Проверяем пакет до обращения к системному агенту Polkit."""
+def missing_packages():
+    result = subprocess.run(["/usr/bin/dpkg-query", "-W", "-f=${db:Status-Status} ${binary:Package}\\n",
+                             *DEBIAN_PACKAGES, "pulseaudio", "pipewire-pulse"],
+                            capture_output=True, text=True, timeout=12)
+    if result.returncode not in (0, 1):
+        raise ValueError(result.stderr.strip() or "Не удалось прочитать список пакетов Debian.")
+    installed = {line.split()[1].split(":")[0] for line in result.stdout.splitlines()
+                 if line.startswith("installed ")}
+    missing = [name for name in DEBIAN_PACKAGES if name not in installed]
+    if not installed.intersection(("pipewire-pulse", "pulseaudio")):
+        missing.append("pulseaudio")
+    if shutil.which("firefox") and not shutil.which("firefox-esr"):
+        missing = [name for name in missing if not name.startswith("firefox-esr")]
+    return missing
+
+
+def network_ready():
+    if shutil.which("nmcli"):
+        result = subprocess.run(["nmcli", "-t", "-f", "STATE,CONNECTIVITY", "general"],
+                                capture_output=True, text=True, timeout=5, env=dict(os.environ, LC_ALL="C"))
+        if result.returncode == 0:
+            state, _, connectivity = result.stdout.strip().partition(":")
+            if not state.startswith("connected") or connectivity in ("portal", "none", "limited"):
+                return False
+            if connectivity == "full":
+                return True
+    # В Debian проверка доступности сети в NetworkManager может быть отключена.
+    with socket.create_connection(("deb.debian.org", 443), timeout=4):
+        return True
+
+
+def apt_command(command, log):
+    result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True,
+                            timeout=600, start_new_session=True)
+    output = (result.stdout + b"\n" + result.stderr).decode("utf-8", "replace")
+    if log:
+        with log.open("a", encoding="utf-8") as stream:
+            stream.write(f"\n{datetime.now():%Y-%m-%d %H:%M:%S} · apt-get · {result.returncode}\n{output}\n")
+    if result.returncode == 126:
+        raise ValueError("Установка отменена.")
+    if result.returncode == 127:
+        raise ValueError("Polkit не подтвердил права. Проверьте запуск lxpolkit и права администратора Debian.")
+    if result.returncode:
+        if re.search(r"could not get lock|unable to acquire.*lock|lock.*held|блокировк", output, re.I):
+            raise ValueError("Менеджер пакетов занят. Повторите после завершения другой установки.")
+        lines = [line.strip() for line in output.splitlines() if line.strip()]
+        problem = next((line for line in reversed(lines) if line.startswith(("E:", "Ошибка:"))), "")
+        detail = problem or (lines[-1] if lines else "Подробности отсутствуют.")
+        raise ValueError(f"apt-get {result.returncode} · {detail}")
+
+
+def run_apt(packages, progress=None, log=None):
+    if not Path("/usr/bin/pkexec").is_file() or not Path("/usr/bin/apt-get").is_file():
+        raise ValueError("Нужны apt-get, pkexec и графический агент Polkit. Установите pkexec и lxpolkit.")
+    base = ["/usr/bin/pkexec", "--disable-internal-agent", "/usr/bin/apt-get",
+            "-o", "DPkg::Lock::Timeout=5", "-o", "Acquire::Retries=1",
+            "-o", "Acquire::http::Timeout=15", "-o", "Acquire::https::Timeout=15"]
+    install = ["-y", "--no-remove", "install", *packages]
+    refresh = not any(Path("/var/lib/apt/lists").glob("*_Packages*"))
+    with APT_LOCK:
+        for attempt in range(2):
+            if refresh:
+                if progress:
+                    progress("Обновляю список пакетов Debian. Подтвердите запрос Polkit.")
+                apt_command(base + ["update"], log)
+            if progress:
+                progress("Установка в фоне. Подтвердите запрос в окне Polkit.")
+            try:
+                apt_command(base + install, log)
+                return
+            except ValueError as error:
+                if attempt or refresh or not re.search(r"404|Unable to locate package|no installation candidate|"
+                                                       r"Failed to fetch|Не удалось найти пакет", str(error), re.I):
+                    raise
+                refresh = True
+
+
+def install_stasya(progress=None, log=None):
     if sys.platform != "linux" or platform.machine() not in ("x86_64", "amd64"):
         raise ValueError("Для StasyaVPN нужен Debian 12/13 amd64.")
-    if not Path("/usr/bin/pkexec").is_file() or not Path("/usr/bin/apt-get").is_file():
-        raise ValueError("Для установки нужны apt-get, pkexec и графический агент Polkit.")
     package = Path(__file__).resolve().with_name(STASYA_PACKAGE)
     if package.is_file():
         data = package.read_bytes()
@@ -7985,23 +8107,92 @@ def install_stasya(progress=None):
     with tempfile.TemporaryDirectory(prefix="skyos-stasya-") as directory:
         path = Path(directory) / STASYA_PACKAGE
         path.write_bytes(data)
-        if progress:
-            progress("Подтвердите установку в окне Polkit. Установка продолжится в фоне.")
-        command = ["/usr/bin/pkexec", "--disable-internal-agent", "/usr/bin/apt-get", "-y",
-                   "--no-remove", "-o", "DPkg::Lock::Timeout=5", "-o", "Acquire::Retries=0",
-                   "-o", "Acquire::http::Timeout=15", "-o", "Acquire::https::Timeout=15", "install", str(path)]
-        result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                stderr=subprocess.PIPE, timeout=180, start_new_session=True)
-    if result.returncode == 126:
-        raise ValueError("Установка отменена.")
-    if result.returncode == 127:
-        raise ValueError("Polkit не подтвердил права. Проверьте запуск lxpolkit и права администратора Debian.")
-    if result.returncode:
-        if b"lock" in result.stderr.lower():
-            raise ValueError("Менеджер пакетов занят. Повторите после завершения другой установки.")
-        raise ValueError(f"Ошибка apt-get ({result.returncode}). Проверьте доступность пакетов Debian.")
+        run_apt([str(path)], progress, log)
     if not STASYA.is_file():
         raise ValueError("Установка завершилась без клиента /usr/bin/stasyavpn.")
+
+
+class DebianPackages:
+    """Одна проверка на сеанс. Пока нет сети, ждём подключения в фоне."""
+    def __init__(self, desktop):
+        self.desktop = desktop
+        self.status = tk.StringVar(master=desktop.root, value="Проверка пакетов при подключении к сети")
+        self.log = Path(desktop.SKYOS_ROOT) / "packages.log"
+        self.waiting = None
+        self.running = False
+        self.attempted = False
+        self.missing = None
+
+    def start(self, manual=False):
+        if self.running or (self.attempted and not manual):
+            return
+        if not Path("/etc/debian_version").exists():
+            self.status.set("Установка системных пакетов доступна в Debian.")
+            return
+        if self.waiting:
+            self.desktop.root.after_cancel(self.waiting)
+            self.waiting = None
+        if manual:
+            self.missing = None
+        self.running = True
+        self.status.set("Проверяю пакеты Debian…")
+        threading.Thread(target=self.worker, daemon=True).start()
+
+    def online(self):
+        if not self.attempted and self.waiting:
+            self.start()
+
+    def worker(self):
+        try:
+            if self.missing is None:
+                self.missing = missing_packages()
+            if not self.missing:
+                self.desktop.post_ui(self.finish, "")
+                return
+            try:
+                ready = network_ready()
+            except (OSError, subprocess.SubprocessError):
+                ready = False
+            if not ready:
+                self.desktop.post_ui(self.wait_for_network)
+                return
+            self.desktop.post_ui(self.begin_install)
+            run_apt(self.missing, lambda text: self.desktop.post_ui(self.status.set, text), self.log)
+            remaining = missing_packages()
+            if remaining:
+                raise ValueError("Не установлены: " + ", ".join(remaining))
+            self.desktop.post_ui(self.finish, "")
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            self.desktop.post_ui(self.finish, str(error))
+
+    def wait_for_network(self):
+        self.running = False
+        self.status.set("Жду подключения к сети для установки недостающих пакетов.")
+        self.waiting = self.desktop.root.after(8000, self.start)
+
+    def begin_install(self):
+        self.desktop.close_quick_panel()
+        self.status.set("Устанавливаю недостающие пакеты Debian…")
+        self.desktop.notify("Пакеты SkyOS", "Подтвердите установку в окне Polkit.", "Система")
+
+    def finish(self, error):
+        self.running = False
+        self.attempted = True
+        if error:
+            self.status.set(error[:280])
+            self.desktop.notify("Пакеты SkyOS", error, "Система")
+            return
+        self.status.set("Системные пакеты установлены.")
+        if self.missing:
+            self.desktop.reload_packages()
+            self.desktop.notify("Пакеты SkyOS", "Установка завершена.", "Система")
+        self.missing = []
+
+    def show_log(self):
+        if self.log.is_file():
+            self.desktop.open_editor(str(self.log))
+        else:
+            messagebox.showinfo("Пакеты SkyOS", self.status.get(), parent=self.desktop.root)
 
 
 class StasyaService:
@@ -8062,7 +8253,7 @@ class StasyaService:
             self.desktop.root.after_cancel(self.timer)
             self.timer = None
         if not STASYA.is_file() and args != ("install",):
-            self.display("missing", "", "Установите службу StasyaVPN для Debian amd64.")
+            self.display("missing", "", self.message or "Установите службу StasyaVPN для Debian amd64.")
             return
         self.busy = True
         if args == ("install",):
@@ -8077,7 +8268,8 @@ class StasyaService:
         feedback = ""
         try:
             if args == ("install",):
-                install_stasya(lambda text: self.desktop.post_ui(self.install_progress, text))
+                install_stasya(lambda text: self.desktop.post_ui(self.install_progress, text),
+                               self.desktop.packages.log)
                 feedback = "Служба установлена. Импортируйте профиль устройства."
             elif args:
                 result = subprocess.run([str(STASYA), *args], capture_output=True, timeout=8)
@@ -8158,7 +8350,7 @@ class StasyaPanel(tk.Frame):
         state = service.state
         color = "#62dcb2" if state == "connected" else "#ff8e83" if state == "error" else "#b8d7f3"
         self.status.config(text="StasyaVPN   ·   " + service.labels[state], fg=color)
-        detail = "   ·   ".join(filter(None, (service.server[:80], service.message[:150])))
+        detail = "   ·   ".join(filter(None, (service.server[:80], service.message[:250])))
         self.detail.config(text=detail or "Импортируйте профиль устройства из панели Stasya.")
         self.install_btn.config(text="Установка в фоне…" if state == "installing" else "Установить StasyaVPN")
         missing = state in ("missing", "installing")
@@ -8182,6 +8374,7 @@ class VPNApp(AppWindow):
         row = ttk.Frame(self.body)
         row.pack(side=tk.BOTTOM, fill=tk.X, padx=16, pady=14)
         ttk.Button(row, text="Обновить статус", command=parent.stasya.refresh).pack(side=tk.LEFT)
+        ttk.Button(row, text="Журнал установки", command=parent.packages.show_log).pack(side=tk.LEFT, padx=8)
         ttk.Button(row, text="Другие VPN", command=lambda: LegacyVPNApp(parent)).pack(side=tk.RIGHT)
 
 
@@ -8447,6 +8640,14 @@ class SettingsApp(AppWindow):
         ttk.Label(self.apps_frame, text="Папка загрузок").grid(row=4, column=0, sticky=tk.W, pady=5)
         ttk.Button(self.apps_frame, text="Открыть", command=lambda: self.parent.open_file_manager(
             self.parent.DOWNLOADS_DIR)).grid(row=4, column=1)
+        if sys.platform == "linux":
+            ttk.Button(self.apps_frame, text="Проверить и установить пакеты",
+                       command=lambda: self.parent.packages.start(manual=True)).grid(
+                           row=5, column=0, columnspan=2, sticky=tk.W, pady=10)
+            ttk.Label(self.apps_frame, textvariable=self.parent.packages.status, wraplength=480).grid(
+                row=6, column=0, columnspan=2, sticky=tk.W)
+            ttk.Button(self.apps_frame, text="Журнал установки",
+                       command=self.parent.packages.show_log).grid(row=7, column=0, sticky=tk.W, pady=8)
 
         # ---- Учётные записи ----
         self.accounts_frame = ttk.Frame(self.notebook)
@@ -8958,7 +9159,10 @@ class SettingsApp(AppWindow):
                 if os.name != "nt":
                     r = subprocess.run(["nmcli", "dev", "wifi", "connect", ssid, "password", password],
                                        capture_output=True, text=True, timeout=45)
-                    self.post_ui(lambda: messagebox.showinfo("Wi-Fi", r.stdout or r.stderr)); return
+                    if r.returncode == 0:
+                        self.parent.post_ui(self.parent.packages.online)
+                    self.post_ui(messagebox.showinfo, "Wi-Fi", r.stdout or r.stderr)
+                    return
                 # Создаем профиль временно
                 profile = f"""<?xml version="1.0"?>
     <WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1">

@@ -33,9 +33,9 @@ lb config \
   --distribution "$DIST" \
   --architecture amd64 \
   --binary-images iso-hybrid \
-  --iso-application "SkyOS 1.0.3.1" \
+  --iso-application "SkyOS 1.0.3.2" \
   --iso-publisher "SkyTechnology" \
-  --iso-volume "SKYOS_1_0_3_1" \
+  --iso-volume "SKYOS_1_0_3_2" \
   --mirror-bootstrap "$MIRROR" \
   --mirror-chroot "$MIRROR" \
   --mirror-binary "$MIRROR" \
@@ -194,7 +194,7 @@ else:
     print("⚠️ /root/logo.png не найден — создаём стандартный тёмный фон...")
     img = Image.new("RGB", (640, 480), "#0b0f19")
     draw = ImageDraw.Draw(img)
-    draw.text((255, 55), "SkyOS 1.0.3.1", fill="#38bdf8")
+    draw.text((255, 55), "SkyOS 1.0.3.2", fill="#38bdf8")
     img.save("config/bootloaders/isolinux/splash.png", "PNG")
     img.save("config/bootloaders/grub-pc/splash.png", "PNG")
 PYIMG
@@ -203,12 +203,12 @@ cp -r /usr/share/live/build/bootloaders/isolinux/* config/bootloaders/isolinux/ 
 cat << 'ISO_MENU' > config/bootloaders/isolinux/menu.cfg
 menu hshift 0
 menu width 82
-menu title SkyOS 1.0.3.1 — Boot Menu
+menu title SkyOS 1.0.3.2 — Boot Menu
 include stdmenu.cfg
 menu background splash.png
 
 label live-amd64
-    menu label ^Start SkyOS 1.0.3.1 Live (64-bit)
+    menu label ^Start SkyOS 1.0.3.2 Live (64-bit)
     menu default
     linux /live/vmlinuz
     initrd /live/initrd.img
@@ -228,7 +228,7 @@ set timeout=5
 set menu_color_normal=cyan/black
 set menu_color_highlight=black/light-cyan
 
-menuentry "Start SkyOS 1.0.3.1 Live (64-bit)" {
+menuentry "Start SkyOS 1.0.3.2 Live (64-bit)" {
     linux /live/vmlinuz boot=live components quiet splash autologin
     initrd /live/initrd.img
 }
@@ -250,8 +250,8 @@ cat << 'HOOK' > config/hooks/live/01-skyos-setup.hook.chroot
 set -e
 chmod 755 /opt/skyos
 chmod 755 /opt/skyos/SkyOS.py
-echo "SkyOS 1.0.3.1" > /etc/issue
-sed -i 's/PRETTY_NAME=.*/PRETTY_NAME="SkyOS 1.0.3.1 (SkyTechnology)"/' /etc/os-release || true
+echo "SkyOS 1.0.3.2" > /etc/issue
+sed -i 's/PRETTY_NAME=.*/PRETTY_NAME="SkyOS 1.0.3.2 (SkyTechnology)"/' /etc/os-release || true
 systemctl enable NetworkManager
 systemctl enable bluetooth || true
 update-alternatives --set x-www-browser /usr/bin/firefox-esr
@@ -270,7 +270,7 @@ chmod +x config/hooks/live/01-skyos-setup.hook.chroot
 
 cat << 'BHOOK' > config/hooks/normal/99-brand-iso.hook.binary
 #!/bin/sh
-find binary/isolinux binary/boot/grub -type f \( -name "*.cfg" -o -name "*.txt" \) -exec sed -i 's/Debian GNU\/Linux/SkyOS 1.0.3.1/g; s/Debian/SkyOS/g' {} + 2>/dev/null || true
+find binary/isolinux binary/boot/grub -type f \( -name "*.cfg" -o -name "*.txt" \) -exec sed -i 's/Debian GNU\/Linux/SkyOS 1.0.3.2/g; s/Debian/SkyOS/g' {} + 2>/dev/null || true
 BHOOK
 chmod +x config/hooks/normal/99-brand-iso.hook.binary
 
@@ -315,4 +315,4 @@ user-session=openbox
 LGT
 
 lb build
-echo "🎉 ГОТОВО! Финальный образ SkyOS 1.0.3.1: /root/skyos_iso_build/$DIST/live-image-amd64.hybrid.iso"
+echo "🎉 ГОТОВО! Финальный образ SkyOS 1.0.3.2: /root/skyos_iso_build/$DIST/live-image-amd64.hybrid.iso"

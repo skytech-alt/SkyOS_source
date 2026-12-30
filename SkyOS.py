@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""SkyOS 1.0.3.1 — SkyTechnology. Рабочий стол и системный StasyaVPN для Debian."""
+"""SkyOS 1.0.3.2 — SkyTechnology. Рабочий стол и системный StasyaVPN для Debian."""
 
 import base64
 import io
@@ -696,7 +696,7 @@ class SkyOS:
         self.root = None
         self.APP_NAME = "SkyOS"
         self.DEVELOPER = "SkyTechnology"
-        self.VERSION = "1.0.3.1"
+        self.VERSION = "1.0.3.2"
         self.assets = Path(__file__).resolve().parent / "skyos-assets"
         self.builtin_assets = None
         self.icon_cache = {}
@@ -2111,10 +2111,15 @@ class SkyOS:
         self.clock_label.pack(side=tk.RIGHT, padx=18)
         tk.Frame(self.taskbar, bg="#2b3a4b", width=1, height=26).pack(side=tk.RIGHT, padx=8)
         self.clock_label.bind("<Button-1>", lambda e: self.open_calendar())
+        self.quick_panel = None
         self.tray_btn = self.button(self.taskbar, "", self.toggle_qs, "battery", 21, bg=bg)
-        self.tray_btn.pack(side=tk.RIGHT, padx=4)
-        self.button(self.taskbar, "", self.toggle_qs, "sound", 20, bg=bg).pack(side=tk.RIGHT, padx=4)
-        self.button(self.taskbar, "", self.open_settings, "wifi", 20, bg=bg).pack(side=tk.RIGHT, padx=4)
+        self.quick_buttons = [
+            self.tray_btn,
+            self.button(self.taskbar, "", self.toggle_qs, "sound", 20, bg=bg),
+            self.button(self.taskbar, "", self.toggle_qs, "wifi", 20, bg=bg),
+        ]
+        for button in self.quick_buttons:
+            button.pack(side=tk.RIGHT, padx=4)
         self.stasya = StasyaService(self)
         self.stasya_btn = self.button(self.taskbar, "VPN", self.open_vpn, bg=bg)
         self.stasya_btn.pack(side=tk.RIGHT, padx=6)
@@ -2137,6 +2142,7 @@ class SkyOS:
             marker.pack()
             self.pins[label] = (button, marker, command)
         self.root.bind_all("<Escape>", self.hide_start_menu, add="+")
+        self.root.bind_all("<ButtonPress-1>", self.dismiss_quick_panel, add="+")
         self.root.bind_all("<Control-Shift-d>", lambda e: self.open_file_manager(self.DOWNLOADS_DIR))
         self.root.bind_all("<Control-Shift-t>", lambda e: self.open_terminal())
         self.root.bind_all("<F2>", self.hotkey_rename)
@@ -2150,6 +2156,9 @@ class SkyOS:
         self.root.after(2000, self.upd_bat)
         self.vol_level = 70
         self.vol_muted = False
+        self.brightness = 100
+        self.control_jobs = {}
+        self.control_pending = {}
         self.root.after(1000, self.sync_keyboard_layout)
         for seq, d in (("<XF86AudioRaiseVolume>", 5), ("<Control-Alt-Up>", 5),
                        ("<XF86AudioLowerVolume>", -5), ("<Control-Alt-Down>", -5),
@@ -2533,47 +2542,103 @@ class SkyOS:
             if isinstance(w, tk.Toplevel):
                 w.skyos_app.minimize() if self._desk_min else w.skyos_app.restore()
     def upd_bat(self):
-        if psutil and hasattr(psutil, "sensors_battery") and psutil.sensors_battery():
-            b = psutil.sensors_battery()
-            self.tray_btn.config(text=f" {int(b.percent)}%")
+        battery = psutil.sensors_battery() if psutil and hasattr(psutil, "sensors_battery") else None
+        if battery:
+            self.tray_btn.config(text=f" {int(battery.percent)}%")
         self.root.after(15000, self.upd_bat)
+
     def toggle_qs(self):
-        qs = tk.Toplevel(self.root)
-        qs.overrideredirect(True)
-        qs.attributes("-topmost", True)
-        qs.configure(bg=self.COLORS["bg"], padx=12, pady=10)
-        qs.geometry(f"270x235+{self.taskbar.winfo_rootx() + self.taskbar.winfo_width() - 280}"
-                    f"+{self.taskbar.winfo_rooty() - 245}")
-        tk.Label(qs, text="Яркость / Звук", bg=self.COLORS["bg"], fg=self.COLORS["fg"]).pack(pady=4)
-        s1 = ttk.Scale(qs, from_=20, to=100)
-        s1.set(getattr(self, "brightness", 100))
-        s1.pack(fill=tk.X, pady=6)
-        s2 = ttk.Scale(qs, from_=0, to=100)
-        s2.set(self.vol_level)
-        s2.pack(fill=tk.X, pady=6)
+        if self.quick_panel:
+            self.close_quick_panel()
+            return
+        self.hide_start_menu()
+        self.quick_panel = QuickSettings(self)
 
-        def brightness(event):
-            self.brightness = s1.get()
-            if os.name != "nt":
-                command = ("xrandr --listmonitors | awk '/^ / {print $4}' | "
-                           "xargs -I{} xrandr --output {} --brightness " + f"{self.brightness / 100:.2f}")
-                subprocess.Popen(command, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    def close_quick_panel(self):
+        panel = self.quick_panel
+        if panel:
+            self.quick_panel = None
+            panel.destroy()
 
-        def volume(event):
-            self.vol_level = int(s2.get())
-            if os.name != "nt":
-                subprocess.Popen(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{self.vol_level}%"],
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    def dismiss_quick_panel(self, event):
+        if self.quick_panel and event.widget.winfo_toplevel() != self.quick_panel:
+            if event.widget not in self.quick_buttons:
+                self.close_quick_panel()
 
-        s1.bind("<ButtonRelease-1>", brightness)
-        s2.bind("<ButtonRelease-1>", volume)
-        for label, fn in (("Bluetooth", self.open_bt_manager), ("StasyaVPN", self.open_vpn),
-                          ("Загрузки", lambda: self.open_file_manager(self.DOWNLOADS_DIR))):
-            self.button(qs, label, lambda action=fn: (qs.destroy(), action())).pack(fill=tk.X, pady=3, ipady=3)
-        qs.bind("<Escape>", lambda e: qs.destroy())
-        qs.bind("<FocusOut>", lambda e: qs.after_idle(lambda: qs.destroy() if qs.winfo_exists()
-                                                     and not qs.focus_get() else None))
-        qs.focus_force()
+    def set_control(self, name, value):
+        if name == "brightness":
+            self.brightness = max(20, min(100, value))
+        else:
+            self.vol_level = max(0, min(100, value))
+            self.vol_muted = False
+        self.apply_control(name)
+
+    def apply_control(self, name):
+        if self.quick_panel:
+            self.quick_panel.update_controls()
+        if os.name == "nt":
+            return
+        self.control_pending[name] = (self.brightness, self.vol_level, self.vol_muted)
+        if name not in self.control_jobs:
+            self.control_jobs[name] = self.root.after(80, self.send_control, name)
+
+    def send_control(self, name):
+        brightness, volume, muted = self.control_pending.pop(name)
+
+        def worker():
+            try:
+                if name == "brightness":
+                    output = subprocess.check_output(["xrandr", "--query"], text=True, timeout=3)
+                    displays = [line.split()[0] for line in output.splitlines() if " connected " in line]
+                    if not displays:
+                        raise ValueError("Экран не найден")
+                    for display in displays:
+                        subprocess.run(["xrandr", "--output", display, "--brightness", f"{brightness / 100:.2f}"],
+                                       check=True, timeout=3, capture_output=True)
+                else:
+                    sink = "@DEFAULT_SINK@"
+                    if not muted:
+                        subprocess.run(["pactl", "set-sink-volume", sink, f"{volume}%"],
+                                       check=True, timeout=3, capture_output=True)
+                    subprocess.run(["pactl", "set-sink-mute", sink, "1" if muted else "0"],
+                                   check=True, timeout=3, capture_output=True)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                self.post_ui(self.notify, "Быстрые настройки", "Проверьте xrandr" if name == "brightness"
+                             else "Проверьте звуковой сервер PulseAudio")
+            finally:
+                self.post_ui(self.control_finished, name)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def control_finished(self, name):
+        self.control_jobs.pop(name, None)
+        if name in self.control_pending:
+            self.apply_control(name)
+
+    def read_volume(self):
+        if os.name == "nt" or "volume" in self.control_jobs:
+            return
+
+        def worker():
+            try:
+                sink = "@DEFAULT_SINK@"
+                volume = subprocess.check_output(["pactl", "get-sink-volume", sink], timeout=2, text=True)
+                mute = subprocess.check_output(["pactl", "get-sink-mute", sink], timeout=2, text=True,
+                                                env=dict(os.environ, LC_ALL="C"))
+                percent = re.search(r"(\d+)%", volume)
+                if percent:
+                    self.post_ui(self.sync_volume, min(100, int(percent[1])), mute.strip().endswith("yes"))
+            except (OSError, subprocess.SubprocessError):
+                pass
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def sync_volume(self, level, muted):
+        if "volume" not in self.control_jobs:
+            self.vol_level, self.vol_muted = level, muted
+            if self.quick_panel:
+                self.quick_panel.update_controls()
+
     def sync_keyboard_layout(self):
         try:
             if os.name != "nt":
@@ -2605,11 +2670,7 @@ class SkyOS:
         else:
             self.vol_muted = False
             self.vol_level = max(0, min(100, self.vol_level + delta))
-        if os.name != "nt":
-            if self.vol_muted:
-                os.system("pactl set-sink-mute @DEFAULT_SINK@ 1 >/dev/null 2>&1; amixer sset Master mute >/dev/null 2>&1 &")
-            else:
-                os.system(f"pactl set-sink-mute @DEFAULT_SINK@ 0 >/dev/null 2>&1; pactl set-sink-volume @DEFAULT_SINK@ {self.vol_level}% >/dev/null 2>&1; amixer sset Master unmute >/dev/null 2>&1; amixer sset Master {self.vol_level}% >/dev/null 2>&1 &")
+        self.apply_control("volume")
         self.show_volume_osd()
 
     def show_volume_osd(self):
@@ -2835,7 +2896,7 @@ class SkyOS:
                                            "Разрешайте запуск только доверенных программ. "
                                            "Система запросит подтверждение прав.", parent=self.root):
                     return
-            command = ["/usr/bin/pkexec", str(target)] if admin else [str(target)]
+            command = ["/usr/bin/pkexec", "--disable-internal-agent", str(target)] if admin else [str(target)]
             process = subprocess.Popen(command, cwd="/" if admin else target.parent,
                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             self.root.after(300, self.check_native, process, target.name)
@@ -2933,6 +2994,7 @@ class SkyOS:
 
     def open_vpn(self):
         self.hide_start_menu()
+        self.close_quick_panel()
         for win, _ in self.open_windows:
             if isinstance(getattr(win, "skyos_app", None), VPNApp):
                 self.raise_window(win)
@@ -3023,6 +3085,129 @@ class DesktopIcon:
 
     def destroy(self):
         self.canvas.delete(self.tag)
+
+
+class ControlSlider(tk.Canvas):
+    def __init__(self, parent, minimum, color, change):
+        super().__init__(parent, height=26, bg=parent["bg"], bd=0, highlightthickness=0,
+                         cursor="hand2", takefocus=True)
+        self.minimum, self.color, self.change = minimum, color, change
+        self.value = 100
+        self.bind("<Configure>", self.draw)
+        self.bind("<Button-1>", self.move_to)
+        self.bind("<B1-Motion>", self.move_to)
+        self.bind("<Left>", lambda event: self.adjust(-5))
+        self.bind("<Right>", lambda event: self.adjust(5))
+        self.bind("<MouseWheel>", lambda event: self.adjust(5 if event.delta > 0 else -5))
+        self.bind("<Button-4>", lambda event: self.adjust(5))
+        self.bind("<Button-5>", lambda event: self.adjust(-5))
+
+    def move_to(self, event):
+        self.focus_set()
+        fraction = (event.x - 9) / max(1, self.winfo_width() - 18)
+        self.change(max(self.minimum, min(100, round(100 * fraction))))
+
+    def adjust(self, step):
+        self.change(max(self.minimum, min(100, self.value + step)))
+
+    def draw(self, event=None):
+        self.delete("all")
+        right = self.winfo_width() - 9
+        x = 9 + (right - 9) * self.value / 100
+        self.create_line(9, 13, right, 13, fill="#34485e", width=6, capstyle="round")
+        if self.value:
+            self.create_line(9, 13, x, 13, fill=self.color, width=6, capstyle="round")
+        self.create_oval(x - 7, 6, x + 7, 20, fill="#eef6ff", outline=self.color, width=2)
+
+
+class QuickSettings(tk.Toplevel):
+    def __init__(self, desktop):
+        super().__init__(desktop.root)
+        self.desktop = desktop
+        self.withdraw()
+        self.overrideredirect(True)
+        self.protocol("WM_DELETE_WINDOW", desktop.close_quick_panel)
+        self.configure(bg=desktop.COLORS["bg"], highlightbackground="#394d63", highlightthickness=1)
+        self.bind("<Escape>", lambda event: desktop.close_quick_panel())
+        self.bind("<FocusOut>", self.on_focus_out)
+        header = tk.Frame(self, bg=self["bg"])
+        header.pack(fill=tk.X, padx=16, pady=(12, 4))
+        tk.Label(header, text="Быстрые настройки", fg=desktop.COLORS["fg"], bg=self["bg"],
+                 font=("Arial", 12, "bold")).pack(side=tk.LEFT)
+        close = desktop.button(header, "", desktop.close_quick_panel, "close", 32, bg=self["bg"])
+        close.pack(side=tk.RIGHT, ipadx=3, ipady=3)
+        self.brightness, self.brightness_label, _ = self.control("Яркость", "brightness", 20, "#ffbd63")
+        self.volume, self.volume_label, self.mute = self.control("Звук", "volume", 0, "#7bcbfa")
+        self.mute.config(command=lambda: desktop.change_volume_osd(0))
+        tk.Frame(self, height=1, bg="#2b3c50").pack(fill=tk.X, padx=16, pady=(10, 8))
+        shortcuts = tk.Frame(self, bg=self["bg"])
+        shortcuts.pack(fill=tk.X, padx=12, pady=(0, 12))
+        for index, (title, icon, action) in enumerate((
+            ("Wi-Fi", "wifi", desktop.open_settings),
+            ("Bluetooth", "settings", desktop.open_bt_manager),
+            ("StasyaVPN", "computer", desktop.open_vpn),
+            ("Загрузки", "download", lambda: desktop.open_file_manager(desktop.DOWNLOADS_DIR)),
+        )):
+            shortcuts.columnconfigure(index % 2, weight=1, uniform="shortcut")
+            desktop.button(shortcuts, "  " + title, lambda fn=action: self.launch(fn),
+                           icon, 20, anchor="w").grid(row=index // 2, column=index % 2,
+                                                     sticky="ew", padx=4, pady=4, ipady=7, ipadx=6)
+        self.update_controls()
+        self.update_idletasks()
+        bar = desktop.taskbar
+        width = min(350, desktop.root.winfo_width() - 20)
+        height = self.winfo_reqheight()
+        x = bar.winfo_rootx() + bar.winfo_width() - width - 12
+        y = max(desktop.root.winfo_rooty(), bar.winfo_rooty() - height - 10)
+        self.geometry(f"{width}x{height}+{x}+{y}")
+        self.deiconify()
+        self.lift()
+        self.focus_force()
+        desktop.read_volume()
+
+    def control(self, title, name, minimum, color):
+        row = tk.Frame(self, bg=self["bg"])
+        row.pack(fill=tk.X, padx=18, pady=(6, 0))
+        tk.Label(row, text=title, bg=self["bg"], fg=self.desktop.COLORS["fg"],
+                 font=("Arial", 10, "bold")).pack(side=tk.LEFT)
+        label = tk.Label(row, bg=self["bg"], fg=color, font=("Arial", 10, "bold"))
+        label.pack(side=tk.RIGHT)
+        mute = None
+        if name == "volume":
+            mute = self.desktop.button(row, "", None, "sound", 18, bg=self["bg"])
+            mute.pack(side=tk.RIGHT, padx=10)
+        slider = ControlSlider(self, minimum, color, lambda value: self.desktop.set_control(name, value))
+        slider.pack(fill=tk.X, padx=16)
+        return slider, label, mute
+
+    def update_controls(self):
+        self.brightness.value = self.desktop.brightness
+        self.volume.value = self.desktop.vol_level
+        self.brightness_label.config(text=f"{self.brightness.value}%")
+        self.volume_label.config(text="Выкл." if self.desktop.vol_muted else f"{self.volume.value}%")
+        self.mute.config(bg="#543236" if self.desktop.vol_muted else self["bg"])
+        self.brightness.draw()
+        self.volume.draw()
+
+    def launch(self, callback):
+        self.desktop.close_quick_panel()
+        callback()
+
+    def on_focus_out(self, event):
+        if self.desktop.quick_panel is self:
+            self.desktop.root.after_idle(self.close_if_outside)
+
+    def close_if_outside(self):
+        if self.desktop.quick_panel is not self:
+            return
+        focus = self.focus_displayof()
+        if focus is None or focus.winfo_toplevel() != self:
+            self.desktop.close_quick_panel()
+
+    def destroy(self):
+        if self.desktop.quick_panel is self:
+            self.desktop.quick_panel = None
+        super().destroy()
 
 
 class AppWindow:
@@ -3131,6 +3316,7 @@ class AppWindow:
 
     def activate(self, event=None):
         self.parent.hide_start_menu()
+        self.parent.close_quick_panel()
         self.win.lift()
         self.parent.highlight_window(self.win)
         if event is None:
@@ -7780,29 +7966,42 @@ STASYA_URL = ("https://raw.githubusercontent.com/skytech-alt/SkyOS_source/"
               "76f6e0d432730f17770f3dd5d101598b892806be/" + STASYA_PACKAGE)
 
 
-def install_stasya():
-    """Установка по запросу пользователя. Обычная работа VPN идёт без повышения прав."""
+def install_stasya(progress=None):
+    """Проверяем пакет до обращения к системному агенту Polkit."""
     if sys.platform != "linux" or platform.machine() not in ("x86_64", "amd64"):
         raise ValueError("Для StasyaVPN нужен Debian 12/13 amd64.")
-    if not Path("/usr/bin/pkexec").is_file():
-        raise ValueError("Для установки нужны pkexec и агент Polkit.")
+    if not Path("/usr/bin/pkexec").is_file() or not Path("/usr/bin/apt-get").is_file():
+        raise ValueError("Для установки нужны apt-get, pkexec и графический агент Polkit.")
     package = Path(__file__).resolve().with_name(STASYA_PACKAGE)
     if package.is_file():
         data = package.read_bytes()
     else:
-        with urllib.request.urlopen(STASYA_URL, timeout=20) as response:
+        if progress:
+            progress("Скачиваю пакет StasyaVPN…")
+        with urllib.request.urlopen(STASYA_URL, timeout=15) as response:
             data = response.read(4 * 1024 * 1024 + 1)
     if hashlib.sha256(data).hexdigest() != STASYA_SHA256:
         raise ValueError("Контрольная сумма StasyaVPN не совпала.")
     with tempfile.TemporaryDirectory(prefix="skyos-stasya-") as directory:
         path = Path(directory) / STASYA_PACKAGE
         path.write_bytes(data)
-        result = subprocess.run(["/usr/bin/pkexec", "/usr/bin/apt-get", "-y", "install", str(path)],
-                                capture_output=True, timeout=240)
+        if progress:
+            progress("Подтвердите установку в окне Polkit. Установка продолжится в фоне.")
+        command = ["/usr/bin/pkexec", "--disable-internal-agent", "/usr/bin/apt-get", "-y",
+                   "--no-remove", "-o", "DPkg::Lock::Timeout=5", "-o", "Acquire::Retries=0",
+                   "-o", "Acquire::http::Timeout=15", "-o", "Acquire::https::Timeout=15", "install", str(path)]
+        result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.PIPE, timeout=180, start_new_session=True)
     if result.returncode == 126:
         raise ValueError("Установка отменена.")
-    if result.returncode or not STASYA.is_file():
-        raise ValueError("Установка не завершена. Проверьте права Debian, Polkit и доступность пакетов.")
+    if result.returncode == 127:
+        raise ValueError("Polkit не подтвердил права. Проверьте запуск lxpolkit и права администратора Debian.")
+    if result.returncode:
+        if b"lock" in result.stderr.lower():
+            raise ValueError("Менеджер пакетов занят. Повторите после завершения другой установки.")
+        raise ValueError(f"Ошибка apt-get ({result.returncode}). Проверьте доступность пакетов Debian.")
+    if not STASYA.is_file():
+        raise ValueError("Установка завершилась без клиента /usr/bin/stasyavpn.")
 
 
 class StasyaService:
@@ -7847,9 +8046,14 @@ class StasyaService:
     def install(self):
         if self.busy or self.state != "missing":
             return
-        if messagebox.askyesno("StasyaVPN", "Установить системную службу StasyaVPN для Debian?\n"
-                               "Для установки потребуется подтверждение администратора."):
-            self.request("install")
+        self.desktop.close_quick_panel()
+        self.desktop.hide_start_menu()
+        self.request("install")
+
+    def install_progress(self, message):
+        if self.state == "installing":
+            self.message = message
+            self.render()
 
     def request(self, *args):
         if self.busy:
@@ -7863,6 +8067,8 @@ class StasyaService:
         self.busy = True
         if args == ("install",):
             self.state = "installing"
+            self.message = "Проверяю пакет и доступность системного установщика…"
+            self.server = ""
         if args:
             self.render()
         threading.Thread(target=self.worker, args=(args,), daemon=True).start()
@@ -7871,7 +8077,7 @@ class StasyaService:
         feedback = ""
         try:
             if args == ("install",):
-                install_stasya()
+                install_stasya(lambda text: self.desktop.post_ui(self.install_progress, text))
                 feedback = "Служба установлена. Импортируйте профиль устройства."
             elif args:
                 result = subprocess.run([str(STASYA), *args], capture_output=True, timeout=8)
@@ -7889,8 +8095,14 @@ class StasyaService:
                 raise ValueError("Неизвестный статус")
             self.desktop.post_ui(self.display, state, str(server), str(message), feedback)
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
-            message = str(error) if args == ("install",) and isinstance(error, ValueError) else (
-                "Проверьте службу stasyavpn.socket и NetworkManager.")
+            message = "Проверьте службу stasyavpn.socket и NetworkManager."
+            if args == ("install",):
+                if isinstance(error, ValueError):
+                    message = str(error)
+                elif isinstance(error, subprocess.TimeoutExpired):
+                    message = "Время ожидания установщика истекло. Проверьте состояние apt и Polkit."
+                elif isinstance(error, OSError):
+                    message = "Не удалось получить пакет. Проверьте сеть и доступность StasyaVPN."
             self.desktop.post_ui(self.display, "error" if STASYA.is_file() else "missing", "", message)
 
     def display(self, state, server, message, feedback=""):
@@ -7906,7 +8118,8 @@ class StasyaService:
     def render(self):
         connected = self.state == "connected"
         color = "#62dcb2" if connected else self.desktop.COLORS["taskbar_fg"]
-        self.desktop.stasya_btn.config(text="● VPN" if connected else "VPN", fg=color)
+        label = "● VPN" if connected else "VPN…" if self.state == "installing" else "VPN"
+        self.desktop.stasya_btn.config(text=label, fg=color)
         for view in tuple(self.views):
             view.update_status()
 
@@ -7947,6 +8160,7 @@ class StasyaPanel(tk.Frame):
         self.status.config(text="StasyaVPN   ·   " + service.labels[state], fg=color)
         detail = "   ·   ".join(filter(None, (service.server[:80], service.message[:150])))
         self.detail.config(text=detail or "Импортируйте профиль устройства из панели Stasya.")
+        self.install_btn.config(text="Установка в фоне…" if state == "installing" else "Установить StasyaVPN")
         missing = state in ("missing", "installing")
         for button, enabled in ((self.connect, service.can_connect), (self.disconnect, service.can_disconnect),
                                 (self.profile, service.can_connect), (self.install_btn, state == "missing")):

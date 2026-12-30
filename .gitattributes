@@ -1,0 +1,2 @@
+build_iso.sh text eol=lf
+*.deb binary

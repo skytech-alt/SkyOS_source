@@ -1,12 +1,21 @@
 #!/bin/bash
 set -e
 
-if [ ! -f /root/SkyOS.py ]; then
-    echo "❌ Файл /root/SkyOS.py не найден!"
+SOURCE_DIR="$(cd "$(dirname "$0")" && pwd)"
+if [ ! -f "$SOURCE_DIR/SkyOS.py" ]; then
+    SOURCE_DIR=/root
+fi
+if [ ! -f "$SOURCE_DIR/SkyOS.py" ] || [ ! -f "$SOURCE_DIR/skyos-assets/night.png" ]; then
+    echo "Нужны SkyOS.py и папка skyos-assets рядом со скриптом или в /root." >&2
     exit 1
 fi
 
-mkdir -p /root/skyos_iso_build && cd /root/skyos_iso_build
+DIST=${SKYOS_DEBIAN:-bookworm}
+case "$DIST" in
+    bookworm|trixie) ;;
+    *) echo "SKYOS_DEBIAN должен быть bookworm или trixie" >&2; exit 1 ;;
+esac
+mkdir -p "/root/skyos_iso_build/$DIST" && cd "/root/skyos_iso_build/$DIST"
 
 H_DEB="mirror.yandex.ru"
 MIRROR="http://$H_DEB/debian/"
@@ -21,12 +30,12 @@ else
 fi
 
 lb config \
-  --distribution bookworm \
+  --distribution "$DIST" \
   --architecture amd64 \
   --binary-images iso-hybrid \
-  --iso-application "SkyOS 1.0.2.0" \
+  --iso-application "SkyOS 1.0.3.0" \
   --iso-publisher "SkyTechnology" \
-  --iso-volume "SKYOS_1_0_2_0" \
+  --iso-volume "SKYOS_1_0_3_0" \
   --mirror-bootstrap "$MIRROR" \
   --mirror-chroot "$MIRROR" \
   --mirror-binary "$MIRROR" \
@@ -63,9 +72,19 @@ firmware-realtek
 firmware-atheros
 firmware-brcm80211
 network-manager
+systemd-sysv
+init-system-helpers
+iproute2
 wpasupplicant
 rfkill
 bluez
+python3-dbus
+python3-opencv
+firefox-esr
+firefox-esr-l10n-ru
+pkexec
+polkitd
+lxpolkit
 pulseaudio
 pulseaudio-module-bluetooth
 alsa-utils
@@ -107,21 +126,49 @@ fonts-dejavu
 fonts-noto-color-emoji
 PKGS
 
-install -m 755 /root/SkyOS.py config/includes.chroot/opt/skyos/SkyOS.py
-if [ -f /root/skylauncher_0.1.1_amd64.deb ]; then
-    install -m 644 /root/skylauncher_0.1.1_amd64.deb config/includes.chroot/opt/skyos/
+install -m 755 "$SOURCE_DIR/SkyOS.py" config/includes.chroot/opt/skyos/SkyOS.py
+install -d config/includes.chroot/opt/skyos/skyos-assets
+install -m 644 "$SOURCE_DIR"/skyos-assets/*.png config/includes.chroot/opt/skyos/skyos-assets/
+if [ ! -f "$SOURCE_DIR/stasyavpn_0.1.0_amd64.deb" ]; then
+    echo "Missing stasyavpn_0.1.0_amd64.deb" >&2
+    exit 1
+fi
+printf '%s  %s\n' "bb3816173d949ad0f957ffd9353152ad40dacbb03368284a9e236bcd53de4bdd" "$SOURCE_DIR/stasyavpn_0.1.0_amd64.deb" | sha256sum -c -
+install -d config/packages.chroot
+install -m 644 "$SOURCE_DIR/stasyavpn_0.1.0_amd64.deb" config/packages.chroot/
+
+firefox=config/includes.chroot/usr/lib/firefox-esr
+mkdir -p "$firefox/defaults/pref"
+cat << 'PREFS' > "$firefox/defaults/pref/skyos.js"
+pref("general.config.filename", "skyos.cfg");
+pref("general.config.obscure_value", 0);
+PREFS
+cat << 'CFG' > "$firefox/skyos.cfg"
+// SkyOS: per-session downloads
+var downloads = getenv("SKYOS_DOWNLOADS");
+if (downloads) {
+    lockPref("browser.download.folderList", 2);
+    lockPref("browser.download.dir", downloads);
+    lockPref("browser.download.useDownloadDir", true);
+    lockPref("browser.download.start_downloads_in_tmp_dir", false);
+}
+CFG
+if [ -f "$SOURCE_DIR/skylauncher_0.1.1_amd64.deb" ]; then
+    install -m 644 "$SOURCE_DIR/skylauncher_0.1.1_amd64.deb" config/includes.chroot/opt/skyos/
 fi
 cat << 'USERS' > config/includes.chroot/opt/skyos/users.json
 {"SkyMonder": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4"}
 USERS
 
+export SOURCE_DIR
 python3 - << 'PYIMG'
 import os
 from PIL import Image, ImageDraw
 
-if os.path.exists("/root/logo.png"):
-    print("🎨 Найден /root/logo.png — адаптируем для меню загрузки и Plymouth...")
-    src = Image.open("/root/logo.png").convert("RGB")
+logo = os.path.join(os.environ["SOURCE_DIR"], "logo.png")
+if os.path.exists(logo):
+    print("🎨 Найден logo.png — адаптируем для меню загрузки и Plymouth...")
+    src = Image.open(logo).convert("RGB")
     boot_bg = src.resize((640, 480), Image.Resampling.LANCZOS)
     boot_bg.save("config/bootloaders/isolinux/splash.png", "PNG")
     boot_bg.save("config/bootloaders/grub-pc/splash.png", "PNG")
@@ -132,7 +179,7 @@ else:
     print("⚠️ /root/logo.png не найден — создаём стандартный тёмный фон...")
     img = Image.new("RGB", (640, 480), "#0b0f19")
     draw = ImageDraw.Draw(img)
-    draw.text((255, 55), "SkyOS 1.0.2.0", fill="#38bdf8")
+    draw.text((255, 55), "SkyOS 1.0.3.0", fill="#38bdf8")
     img.save("config/bootloaders/isolinux/splash.png", "PNG")
     img.save("config/bootloaders/grub-pc/splash.png", "PNG")
 PYIMG
@@ -141,12 +188,12 @@ cp -r /usr/share/live/build/bootloaders/isolinux/* config/bootloaders/isolinux/ 
 cat << 'ISO_MENU' > config/bootloaders/isolinux/menu.cfg
 menu hshift 0
 menu width 82
-menu title SkyOS 1.0.2.0 — Boot Menu
+menu title SkyOS 1.0.3.0 — Boot Menu
 include stdmenu.cfg
 menu background splash.png
 
 label live-amd64
-    menu label ^Start SkyOS 1.0.2.0 Live (64-bit)
+    menu label ^Start SkyOS 1.0.3.0 Live (64-bit)
     menu default
     linux /live/vmlinuz
     initrd /live/initrd.img
@@ -166,7 +213,7 @@ set timeout=5
 set menu_color_normal=cyan/black
 set menu_color_highlight=black/light-cyan
 
-menuentry "Start SkyOS 1.0.2.0 Live (64-bit)" {
+menuentry "Start SkyOS 1.0.3.0 Live (64-bit)" {
     linux /live/vmlinuz boot=live components quiet splash autologin
     initrd /live/initrd.img
 }
@@ -185,25 +232,29 @@ CUR
 
 cat << 'HOOK' > config/hooks/live/01-skyos-setup.hook.chroot
 #!/bin/sh
+set -e
 chmod 755 /opt/skyos
 chmod 755 /opt/skyos/SkyOS.py
-echo "SkyOS 1.0.2.0" > /etc/issue
-sed -i 's/PRETTY_NAME=.*/PRETTY_NAME="SkyOS 1.0.2.0 (SkyTechnology)"/' /etc/os-release || true
+echo "SkyOS 1.0.3.0" > /etc/issue
+sed -i 's/PRETTY_NAME=.*/PRETTY_NAME="SkyOS 1.0.3.0 (SkyTechnology)"/' /etc/os-release || true
 systemctl enable NetworkManager || true
 systemctl enable bluetooth || true
+update-alternatives --set x-www-browser /usr/bin/firefox-esr
+test -x /usr/bin/stasyavpn
+systemctl enable stasyavpn.socket
 dpkg --add-architecture i386 && apt-get update && apt-get install -y wine32 wine-mono wine-gecko winetricks cabextract || true
 if [ -f /opt/skyos/logo.png ]; then
     find /usr/share/desktop-base /usr/share/plymouth -type f -name "*logo*.png" -exec cp /opt/skyos/logo.png {} \; 2>/dev/null || true
     cp /opt/skyos/logo.png /usr/share/plymouth/themes/spinner/watermark.png 2>/dev/null || true
 fi
 plymouth-set-default-theme -R spinner || true
-pip3 install --break-system-packages PySide6 skyforge-lang
+pip3 install --break-system-packages skyforge-lang || echo "SkyForge package unavailable" >&2
 HOOK
 chmod +x config/hooks/live/01-skyos-setup.hook.chroot
 
 cat << 'BHOOK' > config/hooks/normal/99-brand-iso.hook.binary
 #!/bin/sh
-find binary/isolinux binary/boot/grub -type f \( -name "*.cfg" -o -name "*.txt" \) -exec sed -i 's/Debian GNU\/Linux/SkyOS 1.0.2.0/g; s/Debian/SkyOS/g' {} + 2>/dev/null || true
+find binary/isolinux binary/boot/grub -type f \( -name "*.cfg" -o -name "*.txt" \) -exec sed -i 's/Debian GNU\/Linux/SkyOS 1.0.3.0/g; s/Debian/SkyOS/g' {} + 2>/dev/null || true
 BHOOK
 chmod +x config/hooks/normal/99-brand-iso.hook.binary
 
@@ -233,6 +284,7 @@ xset s off &
 xset -dpms &
 rfkill unblock all &
 pulseaudio --start &
+lxpolkit &
 amixer sset Master unmute >/dev/null 2>&1 || true
 amixer sset Master 85% >/dev/null 2>&1 || true
 xsetroot -cursor_name left_ptr &
@@ -251,4 +303,4 @@ user-session=openbox
 LGT
 
 lb build
-echo "🎉 ГОТОВО! Финальный образ SkyOS 1.0.2.0: /root/skyos_iso_build/live-image-amd64.hybrid.iso"
+echo "🎉 ГОТОВО! Финальный образ SkyOS 1.0.3.0: /root/skyos_iso_build/$DIST/live-image-amd64.hybrid.iso"

@@ -1,4 +1,4 @@
-# SkyOS 1.0.3.2 — обновление рабочего стола
+# SkyOS 1.0.3.3 — обновление рабочего стола
 
 Исходники для Debian 12/13 amd64.
 В репозитории есть SkyOS.py, skyos-assets, logo.png, build_iso.sh и пакеты SkyLauncher и StasyaVPN.
@@ -13,8 +13,19 @@
 Для Debian 12 используйте `sudo bash build_iso.sh`. Для Debian 13 используйте
 `sudo env SKYOS_DEBIAN=trixie bash build_iso.sh`. Сценарий использует live-build,
 скачивает пакеты и работает в `/root/skyos_iso_build/<кодовое имя Debian>`.
-Образ называется `live-image-amd64.hybrid.iso`. Скрипт берёт пакет StasyaVPN из корня репозитория или скачивает его из фиксированного коммита, проверяет SHA-256 до установки и включает stasyavpn.socket. Он
+Образ называется `live-image-amd64.hybrid.iso`. Скрипт берёт пакет StasyaVPN из корня репозитория или скачивает его из ветки main, проверяет SHA-256 до установки и включает stasyavpn.socket. Он
 копирует SkyLauncher в /opt/skyos и устанавливает Firefox ESR, BlueZ, OpenCV, Python D-Bus и Polkit.
+
+## Установка зависимостей в Debian
+
+Запускайте SkyOS через `/usr/bin/python3 SkyOS.py`. При первом подключении по Wi-Fi или кабелю
+SkyOS проверяет пакеты через dpkg-query и запрашивает установку недостающих через Polkit.
+Для запуска нужны Python 3 и Tk. Для автоустановки нужны pkexec и работающий графический агент
+Polkit. Если их нет, установите `sudo apt install python3-tk pkexec lxpolkit` и войдите в сеанс заново.
+При отказе запрос можно повторить через «Настройки → Приложения → Проверить и установить пакеты».
+Подробности ошибок apt-get доступны через «Журнал установки» или в `~/SkyOS_User/packages.log`.
+При устаревшем индексе система запрашивает обновление списка пакетов и повторяет установку один раз.
+Установка StasyaVPN в существующем Debian запускается из VPN-менеджера. В ISO пакет уже установлен.
 
 ## Использование
 
@@ -43,7 +54,7 @@
 
 ## Пакеты для amd64
 
-StasyaVPN 0.1.0 из проекта Stasya Adaptive Tunnel. SHA-256 `bb3816173d949ad0f957ffd9353152ad40dacbb03368284a9e236bcd53de4bdd`.
+StasyaVPN 0.1.0+skyos1 из проекта Stasya Adaptive Tunnel. Пути каталогов в пакете приведены к формату Linux. SHA-256 `8458745fff08efc19039177d1764e1656c16b83a28db3668cdd034f72360f535`.
 
 SkyLauncher 0.1.1. SHA-256 `a44a744317806ab437b628e166a88e8185b2ab4f0af4fe58f829a095a1e936e6`.
 

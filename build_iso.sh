@@ -33,9 +33,9 @@ lb config \
   --distribution "$DIST" \
   --architecture amd64 \
   --binary-images iso-hybrid \
-  --iso-application "SkyOS 1.0.3.2" \
+  --iso-application "SkyOS 1.0.3.3" \
   --iso-publisher "SkyTechnology" \
-  --iso-volume "SKYOS_1_0_3_2" \
+  --iso-volume "SKYOS_1_0_3_3" \
   --mirror-bootstrap "$MIRROR" \
   --mirror-chroot "$MIRROR" \
   --mirror-binary "$MIRROR" \
@@ -80,12 +80,14 @@ rfkill
 bluez
 python3-dbus
 python3-opencv
+python3-pyaudio
 firefox-esr
 firefox-esr-l10n-ru
 pkexec
 polkitd
 lxpolkit
 pulseaudio
+pulseaudio-utils
 pulseaudio-module-bluetooth
 alsa-utils
 sound-theme-freedesktop
@@ -131,24 +133,24 @@ if [ -d "$SOURCE_DIR/skyos-assets" ]; then
     install -d config/includes.chroot/opt/skyos/skyos-assets
     install -m 644 "$SOURCE_DIR"/skyos-assets/*.png config/includes.chroot/opt/skyos/skyos-assets/
 fi
-if [ ! -f "$SOURCE_DIR/stasyavpn_0.1.0_amd64.deb" ]; then
+if [ ! -f "$SOURCE_DIR/stasyavpn_0.1.0+skyos1_amd64.deb" ]; then
     echo "Загрузка StasyaVPN для Debian amd64…"
     mkdir -p config/packages.chroot
     python3 - << 'VPNPKG'
 from pathlib import Path
 from urllib.request import urlopen
-name = "stasyavpn_0.1.0_amd64.deb"
-url = "https://raw.githubusercontent.com/skytech-alt/SkyOS_source/76f6e0d432730f17770f3dd5d101598b892806be/" + name
+name = "stasyavpn_0.1.0+skyos1_amd64.deb"
+url = "https://raw.githubusercontent.com/skytech-alt/SkyOS_source/main/" + name
 with urlopen(url, timeout=30) as response:
     Path("config/packages.chroot", name).write_bytes(response.read(4 * 1024 * 1024 + 1))
 VPNPKG
-    STASYA_DEB=config/packages.chroot/stasyavpn_0.1.0_amd64.deb
+    STASYA_DEB=config/packages.chroot/stasyavpn_0.1.0+skyos1_amd64.deb
 else
-    STASYA_DEB="$SOURCE_DIR/stasyavpn_0.1.0_amd64.deb"
+    STASYA_DEB="$SOURCE_DIR/stasyavpn_0.1.0+skyos1_amd64.deb"
 fi
-printf '%s  %s\n' "bb3816173d949ad0f957ffd9353152ad40dacbb03368284a9e236bcd53de4bdd" "$STASYA_DEB" | sha256sum -c -
+printf '%s  %s\n' "8458745fff08efc19039177d1764e1656c16b83a28db3668cdd034f72360f535" "$STASYA_DEB" | sha256sum -c -
 install -d config/packages.chroot
-if [ "$STASYA_DEB" != config/packages.chroot/stasyavpn_0.1.0_amd64.deb ]; then
+if [ "$STASYA_DEB" != config/packages.chroot/stasyavpn_0.1.0+skyos1_amd64.deb ]; then
     install -m 644 "$STASYA_DEB" config/packages.chroot/
 fi
 
@@ -194,7 +196,7 @@ else:
     print("⚠️ /root/logo.png не найден — создаём стандартный тёмный фон...")
     img = Image.new("RGB", (640, 480), "#0b0f19")
     draw = ImageDraw.Draw(img)
-    draw.text((255, 55), "SkyOS 1.0.3.2", fill="#38bdf8")
+    draw.text((255, 55), "SkyOS 1.0.3.3", fill="#38bdf8")
     img.save("config/bootloaders/isolinux/splash.png", "PNG")
     img.save("config/bootloaders/grub-pc/splash.png", "PNG")
 PYIMG
@@ -203,12 +205,12 @@ cp -r /usr/share/live/build/bootloaders/isolinux/* config/bootloaders/isolinux/ 
 cat << 'ISO_MENU' > config/bootloaders/isolinux/menu.cfg
 menu hshift 0
 menu width 82
-menu title SkyOS 1.0.3.2 — Boot Menu
+menu title SkyOS 1.0.3.3 — Boot Menu
 include stdmenu.cfg
 menu background splash.png
 
 label live-amd64
-    menu label ^Start SkyOS 1.0.3.2 Live (64-bit)
+    menu label ^Start SkyOS 1.0.3.3 Live (64-bit)
     menu default
     linux /live/vmlinuz
     initrd /live/initrd.img
@@ -228,7 +230,7 @@ set timeout=5
 set menu_color_normal=cyan/black
 set menu_color_highlight=black/light-cyan
 
-menuentry "Start SkyOS 1.0.3.2 Live (64-bit)" {
+menuentry "Start SkyOS 1.0.3.3 Live (64-bit)" {
     linux /live/vmlinuz boot=live components quiet splash autologin
     initrd /live/initrd.img
 }
@@ -250,11 +252,14 @@ cat << 'HOOK' > config/hooks/live/01-skyos-setup.hook.chroot
 set -e
 chmod 755 /opt/skyos
 chmod 755 /opt/skyos/SkyOS.py
-echo "SkyOS 1.0.3.2" > /etc/issue
-sed -i 's/PRETTY_NAME=.*/PRETTY_NAME="SkyOS 1.0.3.2 (SkyTechnology)"/' /etc/os-release || true
+echo "SkyOS 1.0.3.3" > /etc/issue
+sed -i 's/PRETTY_NAME=.*/PRETTY_NAME="SkyOS 1.0.3.3 (SkyTechnology)"/' /etc/os-release || true
 systemctl enable NetworkManager
 systemctl enable bluetooth || true
 update-alternatives --set x-www-browser /usr/bin/firefox-esr
+test -x /usr/bin/firefox-esr
+test -x /usr/bin/pactl
+/usr/bin/python3 -c 'import tkinter, PIL.ImageTk, cv2, pyaudio, psutil, requests, vlc, dbus'
 test -x /usr/bin/stasyavpn
 test -x /usr/lib/stasyavpn/stasyavpnd
 systemctl enable stasyavpn.socket
@@ -270,7 +275,7 @@ chmod +x config/hooks/live/01-skyos-setup.hook.chroot
 
 cat << 'BHOOK' > config/hooks/normal/99-brand-iso.hook.binary
 #!/bin/sh
-find binary/isolinux binary/boot/grub -type f \( -name "*.cfg" -o -name "*.txt" \) -exec sed -i 's/Debian GNU\/Linux/SkyOS 1.0.3.2/g; s/Debian/SkyOS/g' {} + 2>/dev/null || true
+find binary/isolinux binary/boot/grub -type f \( -name "*.cfg" -o -name "*.txt" \) -exec sed -i 's/Debian GNU\/Linux/SkyOS 1.0.3.3/g; s/Debian/SkyOS/g' {} + 2>/dev/null || true
 BHOOK
 chmod +x config/hooks/normal/99-brand-iso.hook.binary
 
@@ -304,7 +309,7 @@ setxkbmap -layout us,ru -option grp:alt_shift_toggle,grp:ctrl_shift_toggle &
 sleep 2
 export SKYOS_ISO=1
 cd /opt/skyos
-python3 /opt/skyos/SkyOS.py &
+/usr/bin/python3 /opt/skyos/SkyOS.py &
 AUTO
 
 cat << 'LGT' > config/includes.chroot/etc/lightdm/lightdm.conf.d/50-autologin.conf
@@ -315,4 +320,4 @@ user-session=openbox
 LGT
 
 lb build
-echo "🎉 ГОТОВО! Финальный образ SkyOS 1.0.3.2: /root/skyos_iso_build/$DIST/live-image-amd64.hybrid.iso"
+echo "🎉 ГОТОВО! Финальный образ SkyOS 1.0.3.3: /root/skyos_iso_build/$DIST/live-image-amd64.hybrid.iso"
